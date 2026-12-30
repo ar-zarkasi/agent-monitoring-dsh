@@ -135,3 +135,33 @@ is applied, which on a restart-required result means after a DSH restart.
 Known concern (open): `interruptChild` does not await `ctx.subagents.interrupt`. If DSH
 returns a rejected promise, the rejection is unhandled and the caller still gets
 `{accepted: true}`. Verify the DSH return type before relying on the error mapping.
+
+## Fase 2 runtime findings (2026-12-30, DSH 0.4.0-rc.2)
+
+Recorded from the spikes in `dsh-bridge/spikes/`. Only the items marked live were run
+against a real service.
+
+- **HMR does not recompose a rewritten bundle patch.** `dsh-hmr` watches only the profile
+  manifest, the profile's own `cordis.patch.yml`, the home `cordis.patch.yml`, and `--patch`
+  overlays. A bundle's own patch file, edited on disk, is not re-read until a
+  `pluginManager` operation or a profile recomposition. This is why definition and model
+  changes always go through an override bundle plus `installBundle`.
+- **Codex per-turn model override (live).** `turn/start` on an existing `threadId` accepts
+  `model` (schema: "Override the model for this turn and subsequent turns"). A turn that
+  sets the model switches the thread's model. A later turn that omits `model` keeps the new
+  one. No `thread/settings/updated` notification is emitted; check the model with
+  `thread/read`.
+- **Claude streaming `setModel()` / `interrupt()` (live, partial).** With
+  `@anthropic-ai/claude-agent-sdk` 0.3.263 (CLI 2.1.263), `setModel()` is accepted in
+  streaming-input mode and the next `system/init` reports the new model. The interrupt
+  receipt advertises `interrupt_receipt_v1`. The turn after the switch failed because the
+  model id `claude-sonnet-4-5` is not available to the account ("There's an issue with the
+  selected model ... may not exist or you may not have access"). Use an account-valid id and
+  re-run before relying on the continued turn.
+- **Claude live blocker resolved, retry pending.** The earlier "Not logged in" result
+  (spike run on 2026-12-30) no longer applies: the Claude CLI profile in use is logged in.
+  The retry with a different model alias is not yet recorded.
+- **Process lifetime.** A `Query` kept open in streaming mode stays alive across
+  `interrupt()` and `setModel()`. Neither call kills the subprocess. The DSH wrapper
+  terminates it only through the SDK's `kill()` path. Source-level evidence only; not yet
+  observed for a held-open live session.

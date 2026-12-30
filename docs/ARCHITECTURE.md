@@ -94,6 +94,17 @@ behind each action are in DSH-RUNTIME-NOTES. Because DSH does not hot-reload a r
 bundle, every definition change and default-model change installs an override or generated
 bundle, and DSH may need a restart for it to take effect (`restart-required`).
 
+### Graceful external model switch (Fase 2)
+
+Two continuable provider bundles (`dsh-provider-claude-continuable`,
+`dsh-provider-codex-continuable`) keep one DSH `SubagentRun` open across turns. Each
+registers a Cordis control service. `externalModelSwitch` in `dsh-bridge` delegates to it.
+The switch waits for a turn boundary up to `graceMs`. Otherwise it hard-interrupts the turn.
+Codex switches in place with a per-turn `model` on the same thread (confirmed live). Claude
+uses streaming `setModel()` and `interrupt()` (the live continuation is still pending). The
+caveats (no rollback of in-flight tool effects, elevated session lifetime) are in the README
+"Known limitations" section.
+
 ## Status model
 
 Each node is `active`, `idle`, `error`, or `offline`.
