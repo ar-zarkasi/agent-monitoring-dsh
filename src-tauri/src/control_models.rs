@@ -48,6 +48,22 @@ pub struct ModelSelection {
     pub reasoning_effort: Option<String>,
 }
 
+/// What a definition-mutating action (spec §8.1: `addDefinition`,
+/// `removeDefinition`, `setDefinitionEnabled`, `setDefinitionDefaultModel`)
+/// reports back. `application` distinguishes an `applied` change from a
+/// `restart-required` / `pending-hmr` one; `restartReason` is present only
+/// when the change needs a DSH restart to take effect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeResult {
+    pub changed: bool,
+    pub application: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart_reason: Option<String>,
+    pub stage: String,
+    pub target: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

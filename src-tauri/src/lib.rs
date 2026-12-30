@@ -18,7 +18,7 @@ use serde_json::json;
 use tauri::{Manager, State};
 
 use control_client::ControlClient;
-use control_models::{ControlStatus, Definition, ModelSelection};
+use control_models::{ChangeResult, ControlStatus, Definition, ModelSelection};
 use models::{Settings, Snapshot, WizardState};
 
 /// Snapshot results are cheap to recompute but `ps` + transcript scanning
@@ -30,6 +30,10 @@ const LIST_DEFINITIONS_TIMEOUT: Duration = Duration::from_secs(5);
 /// The bridge itself gives `selectChildModel` 10s; allow headroom over that.
 const SELECT_CHILD_MODEL_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_CHILD_TIMEOUT: Duration = Duration::from_secs(5);
+/// Writing the override bundle plus `installBundle` (which may run pnpm) is
+/// slower than a pure in-process action; the bridge's own file-lock timeout
+/// is the long pole, so allow generous headroom.
+const SET_DEFINITION_DEFAULT_MODEL_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -214,6 +218,52 @@ fn interrupt_child(state: State<AppState>, child_session_id: String) -> Result<(
     interrupt_child_impl(&client, &child_session_id)
 }
 
+/// Command body for `set_definition_default_model`; same `CODE: message`
+/// convention as the other control commands.
+pub fn set_definition_default_model_impl(
+    client: &ControlClient,
+    target_id: &str,
+    provider: &str,
+    model: &str,
+    reasoning_effort: Option<&str>,
+) -> Result<ChangeResult, String> {
+    let mut params = json!({
+        "targetId": target_id,
+        "provider": provider,
+        "model": model,
+    });
+    if let Some(effort) = reasoning_effort {
+        params["reasoningEffort"] = json!(effort);
+    }
+    let result = client
+        .call(
+            "setDefinitionDefaultModel",
+            params,
+            SET_DEFINITION_DEFAULT_MODEL_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<ChangeResult>(result)
+        .map_err(|err| format!("invalid setDefinitionDefaultModel response: {err}"))
+}
+
+#[tauri::command]
+fn set_definition_default_model(
+    state: State<AppState>,
+    target_id: String,
+    provider: String,
+    model: String,
+    reasoning_effort: Option<String>,
+) -> Result<ChangeResult, String> {
+    let client = current_control_client(&state);
+    set_definition_default_model_impl(
+        &client,
+        &target_id,
+        &provider,
+        &model,
+        reasoning_effort.as_deref(),
+    )
+}
+
 fn invalidate_cache(state: &State<AppState>) {
     let mut cache = state.cache.lock().unwrap();
     cache.computed_at = None;
@@ -344,6 +394,7 @@ pub fn run() {
             list_subagent_definitions,
             select_child_model,
             interrupt_child,
+            set_definition_default_model,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
