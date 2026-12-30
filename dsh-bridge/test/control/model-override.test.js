@@ -82,7 +82,7 @@ describe('setDefinitionDefaultModel', () => {
     expect(patch).not.toContain('model-a');
   });
 
-  test('app-generated target is rewritten in place without touching pluginManager', async () => {
+  test('app-generated target also gets an override bundle (HMR rewrite is unsupported)', async () => {
     const pm = fakePluginManager();
     const { ctx } = createCtx({ pluginManager: pm });
     const add = await dispatchAction(ctx, 'addDefinition', {
@@ -102,20 +102,20 @@ describe('setDefinitionDefaultModel', () => {
     const { ctx: ctx2 } = createCtx({ pluginManager: pm2 });
     const params = { targetId: 'tool-subagent-claude-demo', provider: 'wellflow', model: 'model-a' };
     const first = await dispatchAction(ctx2, 'setDefinitionDefaultModel', params);
-    expect(first).toEqual({
-      ok: true,
-      result: expect.objectContaining({ changed: true, application: 'pending-hmr' }),
-    });
+    expect(first.ok).toBe(true);
     const second = await dispatchAction(ctx2, 'setDefinitionDefaultModel', { ...params, model: 'model-b' });
     expect(second.ok).toBe(true);
 
-    const patch = fs.readFileSync(path.join(dir, 'cordis.patch.yml'), 'utf8');
-    expect(patch.match(/agentOptions:/g)).toHaveLength(1);
-    expect(patch).toContain('        agentOptions:\n          provider: wellflow\n          model: model-b\n');
-    expect(patch).toContain('        model: model-b');
-    expect(patch).not.toContain('model-a');
-    expect(fs.existsSync(path.join(generatedDir, 'override-tool-subagent-claude-demo'))).toBe(false);
-    expect(pm2.installBundle).not.toHaveBeenCalled();
+    const originalPatch = fs.readFileSync(path.join(dir, 'cordis.patch.yml'), 'utf8');
+    expect(originalPatch).toContain('model: model-a');
+    expect(originalPatch).not.toContain('model-b');
+    const overridePatch = fs.readFileSync(
+      path.join(generatedDir, 'override-tool-subagent-claude-demo', 'cordis.patch.yml'),
+      'utf8',
+    );
+    expect(overridePatch).toContain('model: model-b');
+    expect(overridePatch).toContain('- id: tool-subagent-claude-demo');
+    expect(pm2.installBundle).toHaveBeenCalled();
   });
 
   test('rejects an invalid model before writing or installing anything', async () => {
