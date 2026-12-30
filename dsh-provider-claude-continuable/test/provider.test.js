@@ -52,6 +52,7 @@ function fakeClaudeSdk({
   setModelError = null,
   closeError = null,
   withSpawn = false,
+  interruptEmitsError = false,
 } = {}) {
   const stream = createMessageStream();
   const sdk = {
@@ -106,6 +107,14 @@ function fakeClaudeSdk({
         },
         async interrupt() {
           sdk.interruptCalls += 1;
+          if (interruptEmitsError) {
+            stream.push({
+              type: 'result',
+              subtype: 'error_during_execution',
+              is_error: true,
+              result: 'interrupted',
+            });
+          }
           return { still_queued: [] };
         },
         close() {
@@ -175,11 +184,11 @@ test('start() keeps the run pending through requestModelSwitch, then resolves on
   expect(fakeSdk.interruptCalls).toBe(0);
   expect(settled).toBe(false);
 
-  fakeSdk.endConversation();
   const result = await run.result;
   expect(settled).toBe(true);
   expect(result.stopReason).toBe('completed');
-  expect(result.output).toEqual([{ type: 'text', text: 'ok:do the task' }]);
+  expect(result.output[0].text).toContain('Continue the task from where you left off');
+  expect(fakeSdk.receivedPromptTexts.length).toBeGreaterThanOrEqual(2);
   expect(provider.control.listRuns()).not.toContain(run.id);
 });
 
@@ -218,10 +227,10 @@ test('requestModelSwitch waits for a later turn boundary instead of interrupting
   expect(fakeSdk.interruptCalls).toBe(0);
   expect(fakeSdk.setModelCalls).toEqual(['next-model']);
 
-  fakeSdk.endConversation();
+  fakeSdk.emitTurnResult('final after switch');
   const result = await run.result;
   expect(result.stopReason).toBe('completed');
-  expect(result.output).toEqual([{ type: 'text', text: 'late boundary' }]);
+  expect(result.output).toEqual([{ type: 'text', text: 'final after switch' }]);
 });
 
 test('requestModelSwitch finalizes the run as an error result when setModel fails', async () => {
@@ -241,6 +250,28 @@ test('requestModelSwitch finalizes the run as an error result when setModel fail
   expect(result.stopReason).toBe('error');
   expect(result.diagnostic).toMatch(/failure/i);
   await run.dispose();
+});
+
+test('hard-stopped switch ignores the interrupted error_during_execution result and continues', async () => {
+  const fakeSdk = fakeClaudeSdk({ neverEndsTurn: true, interruptEmitsError: true });
+  const provider = makeProvider({ sdk: fakeSdk });
+  const run = await provider.start(fakeStartRequest());
+
+  const outcome = await provider.control.requestModelSwitch(
+    run.id,
+    { provider: 'anthropic', model: 'next-model' },
+    30,
+  );
+  expect(outcome.outcome).toBe('hard-stopped');
+  expect(fakeSdk.interruptCalls).toBe(1);
+  expect(fakeSdk.setModelCalls).toEqual(['next-model']);
+  // The interrupted error result must not finalize the run; a continuation
+  // prompt must have been pushed into the same streaming conversation.
+  expect(fakeSdk.receivedPromptTexts.length).toBeGreaterThanOrEqual(2);
+  fakeSdk.emitTurnResult('continued ok');
+  const result = await run.result;
+  expect(result.stopReason).toBe('completed');
+  expect(result.output).toEqual([{ type: 'text', text: 'continued ok' }]);
 });
 
 test('requestModelSwitch reports failure for an unknown run id', async () => {

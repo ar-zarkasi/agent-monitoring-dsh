@@ -23,6 +23,7 @@ const PREFIX = 'dsh-provider-claude-continuable';
 export const DEFAULT_PROVIDER_NAME = 'claude-continuable';
 export const DEFAULT_DISPOSE_GRACE_MS = 3_000;
 export const DEFAULT_MODEL_SWITCH_GRACE_MS = 5_000;
+export const CONTINUATION_PROMPT = 'Continue the task from where you left off and finish it.'
 export const HARD_STOP_DETAIL =
   'turn aborted before boundary; in-flight tool effects may be incomplete';
 
@@ -504,6 +505,16 @@ async function performModelSwitch(state, model, graceMs) {
     return { outcome: 'failed', detail: errorDetail(state.failure) };
   }
   state.switchPending = true;
+  const applyAndContinue = async () => {
+    if (typeof state.query.setModel !== 'function') {
+      throw new Error('SDK Query does not support setModel()');
+    }
+    await state.query.setModel(model);
+    state.model = model;
+    state.turnInFlight = true;
+    state.input.push(userMessage(CONTINUATION_PROMPT));
+    state.switchPending = false;
+  };
   try {
     const wait = state.turnInFlight
       ? await waitForBoundary(state, graceMs)
@@ -517,26 +528,24 @@ async function performModelSwitch(state, model, graceMs) {
     }
 
     if (wait.kind === 'timeout') {
+      state.ignoreInterruptedResult = true;
       try {
         if (typeof state.query.interrupt !== 'function') {
           throw new Error('SDK Query does not support interrupt()');
         }
         await state.query.interrupt();
       } catch (error) {
+        state.ignoreInterruptedResult = false;
         const failure = failRun(state, { stage: 'model-switch', category: 'unknown' }, thrown(error));
         return { outcome: 'failed', detail: errorDetail(failure) };
       }
       state.turnInFlight = false;
       try {
-        if (typeof state.query.setModel !== 'function') {
-          throw new Error('SDK Query does not support setModel()');
-        }
-        await state.query.setModel(model);
+        await applyAndContinue();
       } catch (error) {
         const failure = failRun(state, { stage: 'model-switch', category: 'unknown' }, thrown(error));
         return { outcome: 'failed', detail: errorDetail(failure) };
       }
-      state.model = model;
       return { outcome: 'hard-stopped', detail: HARD_STOP_DETAIL };
     }
 
@@ -544,15 +553,11 @@ async function performModelSwitch(state, model, graceMs) {
       return { outcome: 'failed', detail: 'run ended before model switch could complete' };
     }
     try {
-      if (typeof state.query.setModel !== 'function') {
-        throw new Error('SDK Query does not support setModel()');
-      }
-      await state.query.setModel(model);
+      await applyAndContinue();
     } catch (error) {
       const failure = failRun(state, { stage: 'model-switch', category: 'unknown' }, thrown(error));
       return { outcome: 'failed', detail: errorDetail(failure) };
     }
-    state.model = model;
     return { outcome: 'switched' };
   } finally {
     state.switchPending = false;
@@ -853,6 +858,7 @@ export function makeProvider(options = {}) {
       disposed: false,
       turnInFlight: true,
       switchPending: false,
+      ignoreInterruptedResult: false,
       boundaryWaiters: new Set(),
       switchChain: Promise.resolve(),
       model: resolved.model,
@@ -878,11 +884,20 @@ export function makeProvider(options = {}) {
           }
           if (message?.type !== 'result') continue;
           receivedResult = true;
+          if (message.is_error && (state.switchPending || state.ignoreInterruptedResult)) {
+            if (state.ignoreInterruptedResult) state.ignoreInterruptedResult = false;
+            continue;
+          }
           const answer = successfulResult(message);
           lastAnswer = answer;
           state.lastAnswer = answer;
           state.turnInFlight = false;
+          const switching = state.switchPending;
           notifyBoundary(state, { kind: 'boundary' });
+          if (!switching) {
+            input.close();
+            break;
+          }
         }
         if (state.failure !== undefined) throw state.failure;
         if (lastAnswer === undefined || state.turnInFlight) {
