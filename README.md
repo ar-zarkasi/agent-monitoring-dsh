@@ -89,6 +89,49 @@ The first-run wizard in the app checks the bridge state file and shows heartbeat
 version and visible lanes. If DSH is not connected, the app can continue in external-only
 mode; DSH nodes show `offline` and reconnect automatically once the heartbeat appears.
 
+## Known limitations
+
+Graceful external model switch (Fase 2): the `dsh-provider-claude-continuable` and
+`dsh-provider-codex-continuable` bundles keep one DSH run open across turns, so a model can
+be switched from the dashboard without DSH seeing a second run. What is confirmed and what
+is not:
+
+- **Mid-tool-call effects are not rolled back.** A switch waits up to `graceMs` (default
+  5 s) for the current turn to end. If it does not, the turn is interrupted and the result
+  is `hard-stopped` with the detail "turn aborted before boundary; in-flight tool effects
+  may be incomplete". A file write, shell command, or sandboxed exec already running may
+  have landed partially or not at all. The code path and detail text are implemented and
+  covered by fake-based tests. The effect of a real interrupted tool call has **not** been
+  observed in a live run.
+- **Codex: true per-turn model override, confirmed.** `turn/start` on the same thread
+  accepts a `model` override, and the override persists to later turns that omit it
+  (live spike against `codex app-server` 0.153.4,
+  `dsh-bridge/spikes/codex-thread-model-switch.mjs`). The provider continues in place on
+  the same thread; there is no new-thread-plus-summary fallback. The full provider path
+  inside a running DSH profile has not been exercised yet.
+- **Claude: live continuation still pending.** The streaming `setModel()` / `interrupt()`
+  path is verified against the Agent SDK's control protocol (protocol double and SDK
+  source, `@anthropic-ai/claude-agent-sdk` 0.3.263). A live spike
+  (`dsh-bridge/spikes/claude-streaming-model-switch.mjs`) showed that the SDK accepts
+  `setModel()` and that the next system init reports the new model. But the turn after the
+  switch failed: the model id `claude-sonnet-4-5` was rejected for the account in use. A
+  continued turn on a switched model has therefore not been observed live. Re-run the spike
+  with an account-valid model id (for example the `sonnet` alias via
+  `CLAUDE_MODEL_B=sonnet`) and confirm that turn 2 completes before the UI or docs claim
+  Claude in-place continuation.
+- **Elevated session lifetime.** The new providers hold a subprocess and a credentialed
+  session open for the whole run, not just one turn. Those sessions can be elevated:
+  Claude `bypassPermissions`, Codex `dangerously-bypass-approvals-and-sandbox` (sandbox
+  `danger-full-access`). Defaults are `dontAsk` for Claude and `never` approval for Codex.
+  Such a session has a larger blast radius than the one-shot wrappers for as long as it
+  stays open. Disposal follows the shipped wrappers' termination tiers. This is implemented
+  and covered by fake-based tests, not observed against a live held-open session. A DSH
+  restart still ends every in-flight external run.
+- **Bundle changes need profile recomposition.** DSH does not reload a bundle patch that
+  was rewritten on disk. Definition and model changes are installed as override bundles
+  through `pluginManager`, and some installs return `restart-required`. See
+  [`docs/DSH-RUNTIME-NOTES.md`](docs/DSH-RUNTIME-NOTES.md).
+
 ## Privacy
 
 - No credentials, API keys, or full prompts are stored or shown.

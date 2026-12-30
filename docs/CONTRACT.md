@@ -426,7 +426,10 @@ subagent handlers); and the `ctx.subagents` codes mapped unchanged when they occ
 `CONTINUATION_UNAVAILABLE`, `PERSISTENCE_UNCONFIRMED`, `NOT_RESUMABLE`, `UNAUTHORIZED`,
 `MODEL_ROUTE_NOT_ALLOWED`, `MODEL_UNAVAILABLE`, `LLM_PROVIDER_NOT_FOUND`.
 
-### 6.2 Action set (Fase 2, additive, not implemented)
+### 6.2 Action set (Fase 2, additive)
+
+Implemented in `dsh-bridge/control/external-model.js`. Live end-to-end verification is
+incomplete; see the README "Known limitations" section.
 
 | action | params | result | notes |
 |---|---|---|---|
