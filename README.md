@@ -37,23 +37,48 @@ Architecture and contracts:
 More in [`docs/screenshots`](docs/screenshots). Screenshots use the built-in demo preview
 data, not a live account.
 
-## Prerequisites
+## Install
 
-1. **DeepSeek Harness (DSH) Desktop** — install the desktop app from the official
-   [DeepSeek Harness page](https://deepseek.com/harness) and open it at least once.
-   Tested with DSH Desktop `0.4.0-rc.2` on macOS.
-   - For live in-DSH agent state, install the bridge plugin from this repo:
-     **DSH → Plugins → Add plugin** and choose the `dsh-bridge/` directory (or, from an
-     agent session, `plugin_manager` `install_bundle` with that directory's path).
-   - Without DSH the dashboard still runs in **external-only** mode (Claude / Codex
-     processes outside DSH).
-2. **macOS** (arm64 tested) with Xcode Command Line Tools.
-3. **Rust / Cargo** — tested with `rustc 1.101.0` (install via
-   [rustup](https://rustup.rs) or `brew install rust`).
-4. **bun** — tested with `1.4.5` ([bun.sh](https://bun.sh)). Use `bun` for all JS
-   tooling; this project does not use node/npm/pnpm.
+You need `Agent Monitoring.app` and, for live in-DSH state, DeepSeek Harness (DSH)
+Desktop. The app carries the DSH plugins it needs.
+
+1. Install **DSH Desktop** from the official
+   [DeepSeek Harness page](https://deepseek.com/harness) into `/Applications` and open it
+   at least once so it creates its `desktop` profile. Tested with `0.4.0-rc.2` on macOS
+   arm64.
+2. Open the Agent Monitoring `.dmg` and drag the app to `/Applications`. The build is not
+   notarized; if macOS blocks it, allow it under **System Settings → Privacy & Security**.
+3. Open Agent Monitoring and click **Install DSH plugins** in the setup wizard. You can
+   reopen the wizard later from **Settings → Run setup wizard again**.
+
+The install button:
+
+- copies the bridge and the two continuable providers to `~/.dsh/agent-monitor/plugins/`;
+- links them into `~/.dsh/profiles/desktop` with the DSH CLI and adds them to the
+  profile's bundle list;
+- downloads the provider dependencies (Claude Agent SDK and Codex) with the pnpm that
+  ships inside DSH, so the first install needs a network connection and about 540 MB of
+  disk space.
+
+> **Known issue in the current v0.2.1 build:** with DSH Desktop `0.4.0-rc.2` the install
+> stops at the DSH CLI step with `profile "desktop" is managed exclusively by the Electron
+> application`. The plugins are copied but not registered, so the bridge stays offline.
+> External-only mode is not affected.
+
+If the wizard still shows the bridge as missing after a successful install, restart DSH
+Desktop so it loads the new bundles.
+
+Without DSH the dashboard still runs in **external-only** mode (Claude / Codex processes
+outside DSH).
 
 ## Development
+
+Building from source needs macOS (arm64 tested) with Xcode Command Line Tools and:
+
+- **Rust / Cargo**, tested with `rustc 1.101.0` (install via [rustup](https://rustup.rs)
+  or `brew install rust`).
+- **bun**, tested with `1.4.5` ([bun.sh](https://bun.sh)). Use `bun` for all JS tooling;
+  this project does not use node/npm/pnpm.
 
 ```sh
 export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
@@ -77,7 +102,8 @@ bun run tauri build
 
 The frontend falls back to a browser demo when `window.__TAURI_INTERNALS__` is absent;
 inside Tauri it calls the real IPC commands (`get_snapshot`, `get_settings`,
-`update_settings`, `get_wizard_state`, `complete_wizard`, `open_state_dir`).
+`update_settings`, `get_wizard_state`, `complete_wizard`, `open_state_dir`,
+`get_plugin_install_status`, `install_dsh_plugins`).
 
 ## DSH bridge plugin
 
@@ -135,6 +161,7 @@ is not:
 ```
 docs/            architecture, contract, DSH runtime notes, screenshots
 dsh-bridge/      DSH Host plugin bundle (live state exporter)
+dsh-provider-*/  continuable Claude and Codex provider bundles
 src-tauri/       Tauri 2 Rust backend (bridge reader, collector, aggregator, settings, IPC)
 src/             SvelteKit/Svelte 5 frontend
 static/          static assets

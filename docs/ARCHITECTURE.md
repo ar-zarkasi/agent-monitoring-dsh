@@ -72,7 +72,8 @@ time. Therefore the wizard connects to DSH Desktop via the bridge:
 
 1. Detect DSH Desktop running (main process / listening `127.0.0.1:63122`).
 2. Verify `~/.dsh/agent-monitor/bridge-state.json` exists and is fresh (heartbeat).
-   If missing, show how to install the `dsh-bridge` bundle into the DSH `desktop` profile.
+   If missing, offer **Install DSH plugins**, which installs the bundles shipped in the
+   app resources into the DSH `desktop` profile.
 3. Test connection: show heartbeat, DSH version, number of visible lanes/sessions.
 4. If DSH is not available the user may continue in **external-only** mode; external
    agents are still collected. DSH nodes show `offline` and reconnect automatically once
