@@ -1,6 +1,6 @@
 import type {
   ActiveItem, AddDefinitionInput, ChangeResult, ControlStatus, Definition, Kind, ModelSelection,
-  Node, Run, Settings, Snapshot, SwitchOutcome, WizardState
+  Node, PluginInstallResult, PluginInstallStatus, Run, Settings, Snapshot, SwitchOutcome, WizardState
 } from './types';
 
 const epoch = Date.now();
@@ -39,6 +39,24 @@ export function wizard(): WizardState {
   return { dshProcessRunning:online, dshPid:online?71056:null, bridgeStateFile:settings().dshStatePath,
     bridgeFileExists:online, bridgeOnline:online, heartbeatAgeMs:online?Date.now()%1000:null,
     dshVersion:online?'0.4.0-rc.2':null, lanesVisible:online?catalog.filter(([id]) => id === 'lead' || !state.hiddenLanes.includes(id)).length:0, hasCompletedWizard:state.wizardCompleted };
+}
+const pluginScenario = typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('pluginInstall') || '';
+let pluginStagedVersion: string | null = pluginScenario === 'installed' || pluginScenario === 'update' ? (pluginScenario === 'update' ? '0.2.0' : '0.2.1') : null;
+export function pluginInstallStatus(): PluginInstallStatus {
+  const bundledVersion = '0.2.1';
+  if (pluginScenario === 'missing') return { resourcesAvailable: false, staged: false, stagedVersion: null, bundledVersion };
+  return { resourcesAvailable: true, staged: pluginStagedVersion !== null, stagedVersion: pluginStagedVersion, bundledVersion };
+}
+export async function installDshPlugins(): Promise<PluginInstallResult> {
+  if (pluginScenario === 'error') throw new Error('DSH_NOT_FOUND: DSH Desktop was not found (demo).');
+  if (pluginScenario === 'waiting') {
+    pluginStagedVersion = '0.2.1';
+    return { profile: 'desktop', staged: ['dsh-bridge', 'dsh-provider-claude-continuable', 'dsh-provider-codex-continuable'], registered: true };
+  }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  pluginStagedVersion = '0.2.1';
+  online = true;
+  return { profile: 'desktop', staged: ['dsh-bridge', 'dsh-provider-claude-continuable', 'dsh-provider-codex-continuable'], registered: true };
 }
 export function snapshot(): Snapshot {
   const now = Date.now();

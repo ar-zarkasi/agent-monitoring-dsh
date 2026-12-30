@@ -61,6 +61,19 @@ export interface WizardState {
   dshVersion: string | null; lanesVisible: number; hasCompletedWizard: boolean;
 }
 
+export interface PluginInstallStatus {
+  resourcesAvailable: boolean;
+  staged: boolean;
+  stagedVersion: string | null;
+  bundledVersion: string;
+}
+
+export interface PluginInstallResult {
+  profile: string;
+  staged: string[];
+  registered: boolean;
+}
+
 /* Control-plane types (spec §9.1, §9.2, §9.2b). Field names mirror the
    `serde(rename_all = "camelCase")` structs in `src-tauri/src/control_models.rs`. */
 
