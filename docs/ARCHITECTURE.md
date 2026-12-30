@@ -44,6 +44,7 @@ working when DSH is closed. A DSH plugin is still used, but only as the live-sta
 │  - ctx.tools.getAll() -> subagent_* catalog                                            │
 │  - session/event tool/call -> task title (description arg) + model                     │
 │  writes atomically every <=1s:                                                         │
+│  control (Fase 1): control.sock 0600, control-token 0600, control-audit.log            │
 └───────────────────────────────────────┬─────────────────────────────────────────────────┘
                                         v
                  ~/.dsh/agent-monitor/bridge-state.json  (heartbeatAt, schemaVersion 1)
@@ -56,6 +57,7 @@ working when DSH is closed. A DSH plugin is still used, but only as the live-sta
 │  aggregator     ── merges bridge + external per lane, applies errorWindowMs,           │
 │                   computes status active/idle/error/offline, builds Snapshot           │
 │  settings       ── JSON in app config dir (errorWindowMs=300000, refresh, wizard)      │
+│  control_client -- token + NDJSON to control.sock, no retries (CONTRACT 6.3)           │
 │ Tauri IPC commands: get_snapshot, get_settings, update_settings, get_wizard_state ...  │
 │                                                                                        │
 │ Svelte 5 UI (WebView)                                                                  │
@@ -78,6 +80,19 @@ time. Therefore the wizard connects to DSH Desktop via the bridge:
 
 No DSH session cookie/token is used by the dashboard. The bridge file is local to the
 user account. Nothing reads DSH credentials or prompt bodies.
+
+### Control plane (Fase 1)
+
+The read path (`bridge-state.json`) is unchanged. The bridge also opens a local Unix
+socket, `control.sock`, and writes a per-`apply()` random token to `control-token`
+(both in `~/.dsh/agent-monitor/`, mode 0600). The app sends one token-authenticated NDJSON
+request per action (definitions, child model switch, interrupt). Actions form a closed
+table in `dsh-bridge/control/actions.js`. Each accepted or rejected request is audit-logged
+as `{at, action, ok, errorCode?}`. Params and the token are never logged. If the socket or
+token is missing, the app stays read-only. The protocol is in CONTRACT §6. The DSH calls
+behind each action are in DSH-RUNTIME-NOTES. Because DSH does not hot-reload a rewritten
+bundle, every definition change and default-model change installs an override or generated
+bundle, and DSH may need a restart for it to take effect (`restart-required`).
 
 ## Status model
 

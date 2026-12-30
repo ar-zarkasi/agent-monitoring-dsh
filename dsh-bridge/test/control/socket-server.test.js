@@ -161,7 +161,7 @@ describe('control socket', () => {
     expect(entries).toHaveLength(2);
     expect(entries[0]).toMatchObject({ action: 'ping', ok: true });
     expect(Object.keys(entries[0]).sort()).toEqual(['action', 'at', 'ok']);
-    expect(entries[1]).toMatchObject({ action: 'noSuchAction', ok: false, errorCode: 'UNKNOWN_ACTION' });
+    expect(entries[1]).toMatchObject({ action: null, ok: false, errorCode: 'UNKNOWN_ACTION' });
     expect(Object.keys(entries[1]).sort()).toEqual(['action', 'at', 'errorCode', 'ok']);
     expect(typeof entries[0].at).toBe('number');
 
@@ -238,6 +238,36 @@ describe('control socket', () => {
 
     const newRes = await sendRequest(socket, { id: 's3', token: token2, action: 'ping', params: {} });
     expect(newRes.ok).toBe(true);
+  });
+
+  test('a newer instance taking over the socket path survives the older instance closing', async () => {
+    const dir = tmpStateDir();
+    dirs.push(dir);
+    const { ctx } = fakeCtx({ tools: [] });
+    const socket = path.join(dir, 'control.sock');
+
+    const older = startControlServer(ctx, { stateDir: dir });
+    servers.push(older);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const newer = startControlServer(ctx, { stateDir: dir });
+    servers.push(newer);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const token = fs.readFileSync(path.join(dir, 'control-token'), 'utf8');
+
+    older.close();
+    expect(fs.existsSync(socket)).toBe(true);
+    const res = await sendRequest(socket, { id: 'takeover', token, action: 'ping', params: {} });
+    expect(res.ok).toBe(true);
+  });
+
+  test('audit log never records an unknown action string verbatim', async () => {
+    const { dir, token, socket } = start(fakeCtx({ tools: [] }).ctx);
+
+    await sendRequest(socket, { id: 'x', token, action: 'ATTACKER-CHOSEN-NAME'.repeat(50), params: {} });
+
+    const raw = fs.readFileSync(path.join(dir, 'control-audit.log'), 'utf8');
+    expect(raw).not.toContain('ATTACKER-CHOSEN-NAME');
+    expect(auditEntries(dir)[0]).toMatchObject({ action: null, ok: false, errorCode: 'UNKNOWN_ACTION' });
   });
 
   test('close() removes the socket file and is idempotent', async () => {

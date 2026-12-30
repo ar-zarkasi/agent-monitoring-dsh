@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { dispatchAction } from './actions.js';
+import { dispatchAction, isKnownAction } from './actions.js';
 
 const MAX_REQUEST_LINE_BYTES = 1024 * 1024;
 
@@ -81,7 +81,7 @@ export function startControlServer(ctx, { stateDir } = {}) {
     try {
       const entry = {
         at: Date.now(),
-        action: typeof action === 'string' ? action : null,
+        action: isKnownAction(action) ? action : null,
         ok: ok === true,
       };
       if (typeof errorCode === 'string' && errorCode.length > 0) entry.errorCode = errorCode;
@@ -96,6 +96,7 @@ export function startControlServer(ctx, { stateDir } = {}) {
 
   const sockets = new Set();
   let closed = false;
+  let socketIno = null;
 
   function writeResponse(socket, payload) {
     try {
@@ -248,12 +249,14 @@ export function startControlServer(ctx, { stateDir } = {}) {
     server.listen(socketPath);
     try {
       fs.chmodSync(socketPath, 0o600);
+      socketIno = fs.statSync(socketPath).ino;
     } catch {
-      // bind may still be pending; chmod again on the listening event
+      // bind may still be pending; chmod and record the inode on the listening event
     }
     server.on('listening', () => {
       try {
         fs.chmodSync(socketPath, 0o600);
+        socketIno = fs.statSync(socketPath).ino;
       } catch {
         // best effort
       }
@@ -280,6 +283,17 @@ export function startControlServer(ctx, { stateDir } = {}) {
         }
       }
       sockets.clear();
+      // A newer instance may have replaced the path. Closing a listener unlinks its
+      // path (libuv), which would break that instance, so leave the path and the
+      // listener alone in that case.
+      // shortcut: an orphaned listening fd leaks until process exit when a newer instance took the path; upgrade if DSH guarantees close-before-apply.
+      let current = null;
+      try {
+        current = fs.statSync(socketPath).ino;
+      } catch {
+        // path already gone
+      }
+      if (current !== null && current !== socketIno) return;
       try {
         server.close();
       } catch {
