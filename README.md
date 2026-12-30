@@ -96,35 +96,6 @@ mode; DSH nodes show `offline` and reconnect automatically once the heartbeat ap
   messages are truncated (≤300 chars); transcript reads are bounded metadata only.
 - Bridge state file is written with mode `0600` where possible.
 
-## Releases
-
-Pushing a version tag builds the macOS app and publishes it to GitHub:
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-This triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) on a
-macOS Apple Silicon (arm64) GitHub-hosted runner, which runs `bun install
---frozen-lockfile` and `bun run tauri build`, then attaches the resulting `.dmg` (and a
-zipped `.app`) to the GitHub Release created for that tag. `workflow_dispatch` is also
-enabled for a manual test build without creating a release.
-
-**Signing**: the build is currently unsigned and not notarized. On a machine with
-Gatekeeper enabled, opening the downloaded app may require right-click → Open, or
-clearing the quarantine attribute:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/Agent Monitoring.app"
-```
-
-To sign and notarize future builds, add an Apple Developer certificate and credentials
-as repository secrets and wire them into the `tauri build` step as environment
-variables (see the [Tauri code signing docs](https://tauri.app/distribute/sign/macos/)):
-`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
-`APPLE_PASSWORD`, `APPLE_TEAM_ID`.
-
 ## Repository layout
 
 ```
