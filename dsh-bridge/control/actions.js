@@ -9,6 +9,7 @@ import {
   removeDefinition,
   setDefinitionEnabled,
 } from './definitions.js';
+import { setDefinitionDefaultModel } from './model-override.js';
 
 function detectOwned(plugin, bundle) {
   for (const candidate of [plugin, bundle]) {
@@ -150,6 +151,7 @@ const handlers = new Map([
   ['addDefinition', addDefinition],
   ['removeDefinition', removeDefinition],
   ['setDefinitionEnabled', setDefinitionEnabled],
+  ['setDefinitionDefaultModel', setDefinitionDefaultModel],
 ]);
 
 export async function dispatchAction(ctx, name, params) {
