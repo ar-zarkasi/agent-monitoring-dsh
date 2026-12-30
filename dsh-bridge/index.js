@@ -12,8 +12,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { startControlServer } from './control/socket-server.js';
 
-/** Plugin services this bridge needs directly from `ctx`. */
+/** Plugin services this bridge needs directly from `ctx`. Optional services
+ * (`pluginManager`, `subagents`) are read lazily via `ctx.get(...)` because
+ * this Cordis version has no optional-inject syntax; listing them here would
+ * make them required and block the read-only bridge on leaner profiles. */
 export const inject = ['agents', 'sessions', 'tools'];
 
 const HEARTBEAT_INTERVAL_MS = 1000;
@@ -23,6 +27,18 @@ const MAX_RECENT_RUNS = 10;
 const MAX_ERROR_MESSAGE_LEN = 300;
 const MAX_TASK_TITLE_LEN = 120;
 const DEFAULT_ERROR_WINDOW_MS = 5 * 60 * 1000;
+
+/** Tool name -> lane id, or null if not a subagent tool. */
+export function computeLaneIdFromToolName(name) {
+  if (typeof name !== 'string' || name.length === 0) return null;
+  if (name === 'subagent') return 'subagent';
+  if (name.startsWith('subagent_')) {
+    const suffix = name.slice('subagent_'.length);
+    if (!suffix) return null;
+    return suffix.replace(/_/g, '-');
+  }
+  return null;
+}
 
 /** Generic built-in lanes seeded even when the root tool registry does not
  * list them (DSH registers these per-agent). Every other lane is discovered
@@ -112,18 +128,6 @@ export function apply(ctx, config = {}) {
     if (id === 'fork') return 'fork';
     if (id === 'subagent') return 'generic';
     return 'specialist';
-  }
-
-  /** Tool name -> lane id, or null if not a subagent tool. */
-  function computeLaneIdFromToolName(name) {
-    if (typeof name !== 'string' || name.length === 0) return null;
-    if (name === 'subagent') return 'subagent';
-    if (name.startsWith('subagent_')) {
-      const suffix = name.slice('subagent_'.length);
-      if (!suffix) return null;
-      return suffix.replace(/_/g, '-');
-    }
-    return null;
   }
 
   function ensureLane(id, toolName, provider) {
@@ -751,6 +755,11 @@ export function apply(ctx, config = {}) {
       writeStateFile();
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(timer);
+  });
+
+  ctx.effect(() => {
+    const controlServer = startControlServer(ctx, { stateDir: stateDir() });
+    return () => controlServer.close();
   });
 
   // Ensure the debounce timer is cleared if the plugin is torn down mid-flight.

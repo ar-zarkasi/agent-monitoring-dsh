@@ -6,6 +6,7 @@
 // `ctx.agents`, `ctx.sessions`, `ctx.tools`.
 
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -13,7 +14,7 @@ export function makeTempStateDir(prefix = 'agent-monitor-bridge-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-export function createFakeCtx({ tools = [] } = {}) {
+export function createFakeCtx({ tools = [], subagents = undefined, pluginManager = undefined } = {}) {
   const handlers = new Map();
   const effectCleanups = [];
   const agentsById = new Map();
@@ -54,6 +55,15 @@ export function createFakeCtx({ tools = [] } = {}) {
     },
     logger: { warn: () => {}, error: () => {} },
   };
+
+  if (subagents !== undefined) {
+    servicesByName.set('subagents', subagents);
+    ctx.subagents = subagents;
+  }
+  if (pluginManager !== undefined) {
+    servicesByName.set('pluginManager', pluginManager);
+    ctx.pluginManager = pluginManager;
+  }
 
   return {
     ctx,
@@ -102,4 +112,88 @@ export function toolCallEvent(name, args) {
 
 export async function flushDebounce(ms = 160) {
   await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Alias used by the control-plane tests. */
+export const fakeCtx = createFakeCtx;
+export const tmpStateDir = makeTempStateDir;
+
+/**
+ * Send one NDJSON request to a control socket and resolve with the parsed
+ * response line. Retries the connect briefly so callers can start a server
+ * and send immediately without waiting on the listen callback.
+ */
+export function sendRequest(socketPath, request, { timeoutMs = 2000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+
+  return new Promise((resolve, reject) => {
+    const attempt = () => {
+      const socket = net.connect({ path: socketPath });
+      let buffer = '';
+      let settled = false;
+
+      const timer = setTimeout(() => {
+        finish(new Error(`sendRequest timed out after ${timeoutMs}ms`));
+      }, Math.max(1, deadline - Date.now()));
+
+      function finish(err, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          socket.destroy();
+        } catch {
+          // ignore
+        }
+        if (err) reject(err);
+        else resolve(value);
+      }
+
+      socket.setEncoding('utf8');
+      socket.on('connect', () => {
+        socket.write(`${JSON.stringify(request)}\n`);
+      });
+      socket.on('data', (chunk) => {
+        buffer += chunk;
+        const nl = buffer.indexOf('\n');
+        if (nl !== -1) {
+          try {
+            finish(null, JSON.parse(buffer.slice(0, nl)));
+          } catch (err) {
+            finish(err);
+          }
+        }
+      });
+      socket.on('end', () => {
+        if (settled) return;
+        const line = buffer.trim();
+        if (!line) {
+          finish(new Error('sendRequest: connection ended without a response'));
+          return;
+        }
+        try {
+          finish(null, JSON.parse(line));
+        } catch (err) {
+          finish(err);
+        }
+      });
+      socket.on('error', (err) => {
+        if (settled) return;
+        if ((err?.code === 'ENOENT' || err?.code === 'ECONNREFUSED') && Date.now() < deadline) {
+          settled = true;
+          clearTimeout(timer);
+          try {
+            socket.destroy();
+          } catch {
+            // ignore
+          }
+          setTimeout(attempt, 10);
+          return;
+        }
+        finish(err);
+      });
+    };
+
+    attempt();
+  });
 }
