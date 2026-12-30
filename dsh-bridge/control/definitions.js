@@ -15,13 +15,13 @@ const PERMISSION_MODE_RE = /^[A-Za-z0-9_-]+$/;
 const MODEL_FIELD_RE = /^[A-Za-z0-9][A-Za-z0-9._:/_-]*$/;
 const EFFORT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-function fail(code, message) {
+export function fail(code, message) {
   const err = new Error(message);
   err.code = code;
   return err;
 }
 
-function resolveStateDir() {
+export function resolveStateDir() {
   const override = process.env.DSH_AGENT_MONITOR_STATE_DIR;
   if (typeof override === 'string' && override.length > 0) return override;
   return path.join(os.homedir(), '.dsh', 'agent-monitor');
@@ -36,7 +36,7 @@ function validateSlug(slug) {
   }
 }
 
-function validateModel(model, label) {
+export function validateModel(model, label) {
   if (model === undefined) return;
   if (!model || typeof model !== 'object' || Array.isArray(model)) {
     throw fail('INVALID_INPUT', `${label} must be an object`);
@@ -240,7 +240,7 @@ function markerCandidates(info) {
   return candidates;
 }
 
-function resolvedPackageDirs(info) {
+export function resolvedPackageDirs(info) {
   const dirs = [];
   const keys = [
     'dir',
@@ -297,7 +297,7 @@ export function isAppOwnedBundle(pluginInfo) {
   return 'foreign';
 }
 
-function getPluginManager(ctx) {
+export function getPluginManager(ctx) {
   const pluginManager = ctx?.get?.('pluginManager') ?? ctx?.pluginManager;
   if (!pluginManager) {
     throw fail('PLUGIN_MANAGER_UNAVAILABLE', 'pluginManager service is not available');
