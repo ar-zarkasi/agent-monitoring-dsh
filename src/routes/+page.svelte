@@ -3,7 +3,7 @@
   import type { Settings, Snapshot, WizardState, Status } from '$lib/types';
   import { browserDemo, getSettings, getSnapshot, getWizardState, toggleDemo } from '$lib/api';
   import type { ControlStatus } from '$lib/types';
-  import { getControlStatus } from '$lib/control-api';
+  import { getControlStatus, listExternalContinuable } from '$lib/control-api';
   import { t, lang } from '$lib/i18n';
   import Graph from '$lib/components/Graph.svelte';
   import WorkingList from '$lib/components/WorkingList.svelte';
@@ -18,6 +18,7 @@
   let selectedNodeId = $state('lead'), now = $state(Date.now()), error = $state(''), setupError = $state('');
   let showSettings = $state(false), showWizard = $state(false), refreshing = $state(false), systemDark = $state(true);
   let control = $state<ControlStatus | null>(null), showDefinitions = $state(false);
+  let continuable = $state<string[]>([]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let mounted = false, requestVersion = 0, initializing = false;
   let visible = $derived.by(() => {
@@ -83,6 +84,13 @@
     try { control = await getControlStatus(); }
     catch (cause) { control = { available: false, reason: String(cause) }; }
   }
+  /* The continuable external runs are a live list owned by the bridge, not a
+     snapshot field (spec §10.4). It is refreshed on the same slow cadence as
+     the control status, because the control plane answers rarely (§12.3). */
+  async function loadContinuable() {
+    try { continuable = await listExternalContinuable(); }
+    catch { continuable = []; }
+  }
   function openDefinitions() {
     showSettings = false;
     showDefinitions = true;
@@ -95,7 +103,7 @@
     systemDark = media.matches;
     const change = () => { systemDark = media.matches; };
     media.addEventListener('change', change);
-    void poll(); void initialize(); void loadControl();
+    void poll(); void initialize(); void loadControl(); void loadContinuable();
     const ticker = setInterval(() => { now = Date.now(); }, 1000);
     return () => { mounted = false; requestVersion++; clearTimeout(timer); clearInterval(ticker); media.removeEventListener('change', change); };
   });
@@ -129,7 +137,7 @@
           <WorkingList snapshot={visible} {now} selected={selectedNode?.id ?? ''} select={(id) => selectedNodeId = id}/>
           <div class="workspace-footer"><span>{t.localFooter}</span>{#if browserDemo}<button class="text-button" onclick={demoToggle}>{t.demo}<Icon name="refresh" size={12}/></button>{/if}</div>
         </div>
-        {#if selectedNode}{#key selectedNode.id}<NodeDetail node={selectedNode} {now} {control}/>{/key}{/if}
+        {#if selectedNode}{#key selectedNode.id}<NodeDetail node={selectedNode} {now} {control} {continuable} onrefresh={() => { void loadContinuable(); void poll(); }}/>{/key}{/if}
       </div>
     {:else}
       <div class="skeleton-layout" aria-busy="true" aria-label={t.loading}><div class="card skeleton"><div></div><div></div><div></div></div><div class="card skeleton inspector-skeleton"><div></div><div></div><div></div></div></div>

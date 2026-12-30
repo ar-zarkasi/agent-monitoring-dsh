@@ -100,6 +100,15 @@ export interface ModelSelection {
   reasoningEffort?: string;
 }
 
+/* Terminal outcome of an external (continuable) model switch, spec §10.4.
+   `outcome` is one of `switched` / `hard-stopped` / `failed`; `detail` carries
+   the provider's own honest text (e.g. the hard-stop cost note) and is shown
+   verbatim — it is never replaced by a generic success message. */
+export interface SwitchOutcome {
+  outcome: string;
+  detail: string | null;
+}
+
 export type Persona = { text: string } | { soulPath: string };
 
 export type AddDefinitionInput =
