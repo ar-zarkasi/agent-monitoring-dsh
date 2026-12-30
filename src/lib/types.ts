@@ -60,3 +60,53 @@ export interface WizardState {
   bridgeFileExists: boolean; bridgeOnline: boolean; heartbeatAgeMs: number | null;
   dshVersion: string | null; lanesVisible: number; hasCompletedWizard: boolean;
 }
+
+/* Control-plane types (spec §9.1, §9.2, §9.2b). Field names mirror the
+   `serde(rename_all = "camelCase")` structs in `src-tauri/src/control_models.rs`. */
+
+export type DefinitionKind = 'provider-tool' | 'preset-tool' | 'other';
+export type DefinitionOwned = 'app-generated' | 'app-override' | 'foreign';
+
+export interface Definition {
+  id: string;
+  kind: DefinitionKind;
+  toolName: string | null;
+  laneId: string | null;
+  providerName: string | null;
+  presetId: string | null;
+  model: Model | null;
+  bundleName: string | null;
+  owned: DefinitionOwned;
+  enabled: boolean;
+  removable: boolean;
+}
+
+export interface ControlStatus {
+  available: boolean;
+  reason: string | null;
+}
+
+export interface ChangeResult {
+  changed: boolean;
+  application: string;
+  restartReason: string | null;
+  stage: string;
+  target: string;
+}
+
+export interface ModelSelection {
+  provider: string;
+  model: string;
+  reasoningEffort?: string;
+}
+
+export type Persona = { text: string } | { soulPath: string };
+
+export type AddDefinitionInput =
+  | { kind: 'provider-tool'; slug: string; claudeConfigDir?: string; codex?: boolean;
+      permissionMode?: string; toolName: string; model?: Model }
+  | { kind: 'preset-tool'; slug: string; agentPreset: string; toolName: string;
+      modelSelection?: boolean; agentOptions?: Model }
+  | { kind: 'preset-create-tool'; slug: string; displayName: string; description: string;
+      persona: Persona; skillDirs?: string[]; toolName?: string;
+      modelSelection?: boolean; agentOptions?: Model };

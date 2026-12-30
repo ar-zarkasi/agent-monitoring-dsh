@@ -1,11 +1,16 @@
 <script lang="ts">
-  import type { Node, Run } from '../types';
+  import type { ControlStatus, Node, Run } from '../types';
   import { t, date, duration, model } from '../i18n';
   import Icon from './Icon.svelte';
-  let { node, now }: { node: Node; now: number } = $props();
+  import ModelPicker from './ModelPicker.svelte';
+  let { node, now, control = null }: { node: Node; now: number; control?: ControlStatus | null } = $props();
   const value = (v: string | number | null | undefined) => v == null || v === '' ? '—' : String(v);
   const elapsed = (started: number | null, ms: number | null, active: boolean) => duration(active && started != null ? now - started : ms);
   let history = $derived(node.recentRuns.filter(run => run.outcome !== 'running'));
+  /* Model switching is only offered when the control plane answers (spec §12.3);
+     otherwise the action stays visible but disabled, with the reason. */
+  let controlAvailable = $derived(control?.available === true);
+  let picker = $state<{ childSessionId: string; label: string; model: { provider: string; model: string; reasoningEffort?: string } | null } | null>(null);
 </script>
 {#snippet field(label: string, val: string | number | null | undefined, mono = false)}
   <div><dt>{label}</dt><dd class={{ mono }}>{value(val)}</dd></div>
@@ -13,8 +18,13 @@
 {#snippet runRecord(run: Run, active: boolean)}
   <article class="record">
     <div class="record-title row"><h4>{run.taskTitle || '—'}</h4><span class="outcome {run.outcome ?? ''}">{run.outcome ? t.outcomes[run.outcome] : '—'}</span></div>
-    <p class="model mono">{model(run.model)}</p>
-    <dl>
+            <p class="model mono">{model(run.model)}</p>
+            {#if active && controlAvailable}
+              <div class="control-actions">
+                <button type="button" onclick={() => picker = { childSessionId: run.sessionId, label: run.taskTitle || run.runId, model: run.model }}>Change model</button>
+              </div>
+            {/if}
+            <dl>
       {@render field('Run ID', run.runId, true)}
       {@render field(t.session, run.sessionId, true)}
       {#if active}
@@ -47,6 +57,11 @@
           <article class="record">
             <div class="record-title row"><h4>{session.title || '—'}</h4><span class="outcome {session.status}">{session.status === 'running' ? t.running : t.idle}</span></div>
             <p class="model mono">{model(session.model)}</p>
+            {#if session.status === 'running' && controlAvailable}
+              <div class="control-actions">
+                <button type="button" onclick={() => picker = { childSessionId: session.id, label: session.title || session.id, model: session.model }}>Change model</button>
+              </div>
+            {/if}
             <dl>
               {@render field(t.session, session.id, true)}
               {@render field(t.cwd, session.cwd, true)}
@@ -94,8 +109,14 @@
       {:else}<p class="empty-section">{t.none}</p>{/each}
     </section>
     <div class="detail-foot row"><Icon name="activity" size={13}/><span>{t.localObservation}</span></div>
+    {#if control && !control.available}
+      <p class="control-note" role="status">Control plane unavailable{control.reason ? `: ${control.reason}` : ''}. Model changes and interrupts are disabled.</p>
+    {/if}
   </div>
 </aside>
+{#if picker}
+  <ModelPicker childSessionId={picker.childSessionId} label={picker.label} currentModel={picker.model} onclose={() => picker = null}/>
+{/if}
 <style>
   .detail {animation:inspector-enter var(--motion-panel) var(--ease-enter) both;min-width:0;align-self:start;position:sticky;top:0;max-height:calc(100dvh - 162px);overflow:auto;scrollbar-width:thin}
   .detail-header {padding:var(--space-5);border-bottom:1px solid var(--line);background:var(--panel-solid)}.eyebrow {margin:0 0 13px}.detail-header .row {justify-content:space-between;flex-wrap:wrap;gap:12px}.detail-header h2 {font-size:19px;letter-spacing:-.5px}
@@ -104,6 +125,8 @@
   .record {padding-top:17px}.record+.record {border-top:1px solid var(--line);margin-top:18px}.record-title {align-items:flex-start;justify-content:space-between;gap:8px}h4 {font-size:12px;font-weight:550;line-height:1.6;overflow-wrap:anywhere;margin:0}.model {font-size:10px;line-height:1.6;color:var(--secondary);overflow-wrap:anywhere;margin:7px 0 0}
   .outcome {font-size:9px;border:1px solid var(--edge);border-radius:var(--radius-sm);padding:3px 5px;white-space:nowrap;color:var(--secondary)}.outcome.running,.outcome.completed {color:var(--teal);border-color:color-mix(in srgb,var(--teal) 25%,transparent)}.outcome.error,.outcome.refusal {color:var(--red)}
   .empty-section {font-size:11px;color:var(--muted);margin:12px 0 0}.last-error {background:var(--error-soft)}.last-error h3 {color:var(--red);font-size:12px}.last-error p,.error-text {font-size:12px;line-height:1.7;overflow-wrap:anywhere;color:var(--red)}.detail-foot {padding:var(--space-4) var(--space-5);color:var(--muted);font-size:10px}
+  .control-actions {margin-top:10px}.control-actions button {font-size:10px;padding:5px 9px}
+  .control-note {margin:0;padding:0 var(--space-5) var(--space-5);font-size:10px;line-height:1.7;color:var(--muted);overflow-wrap:anywhere}
   @keyframes inspector-enter {from {opacity:0;transform:translateY(6px)}to {opacity:1;transform:translateY(0)}}
   @media(max-width:1100px){.detail {position:static;max-height:none}}
 </style>

@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Node, Settings, WizardState } from '../types';
+  import type { ControlStatus, Node, Settings, WizardState } from '../types';
   import { browserDemo, getWizardState, openStateDir, updateSettings } from '../api';
   import { t } from '../i18n';
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import ConnectionStatus from './ConnectionStatus.svelte';
-  let { settings, nodes, onclose, onsaved, onwizard }: {
-    settings: Settings; nodes: Node[]; onclose: () => void; onsaved: (settings: Settings) => void; onwizard: () => Promise<void>;
+  let { settings, nodes, control = null, onclose, onsaved, onwizard, ondefinitions }: {
+    settings: Settings; nodes: Node[]; control?: ControlStatus | null;
+    onclose: () => void; onsaved: (settings: Settings) => void; onwizard: () => Promise<void>;
+    ondefinitions?: () => void;
   } = $props();
   // The modal intentionally owns a draft; polling cannot overwrite unsaved edits.
   let minutes = $state(5), seconds = $state(1.5), includeExternal = $state(true);
@@ -64,6 +66,20 @@
         </div>
         <button type="button" class="text-button" onclick={setup} disabled={saving}>{t.setup}<span aria-hidden="true"> →</span></button>
       </section>
+      <section class="definitions-block">
+        <div class="row definitions-head">
+          <div>
+            <b>Subagent definitions</b>
+            <small>Manage the subagent tools and presets DSH exposes.</small>
+          </div>
+          <button type="button" onclick={() => ondefinitions?.()} disabled={!control?.available}>
+            Manage definitions
+          </button>
+        </div>
+        {#if control && !control.available}
+          <p class="helper unavailable">The control plane is unavailable{control.reason ? `: ${control.reason}` : '.'} Definitions stay read-only until DSH accepts control requests.</p>
+        {/if}
+      </section>
       {#if error}<div class="error-banner" role="alert">{error}</div>{/if}
     </div>
     <footer class="modal-footer"><button type="button" onclick={onclose} disabled={saving}>{t.cancel}</button><button class="primary" type="submit" disabled={saving}>{saving ? t.saving : t.save}</button></footer>
@@ -79,5 +95,10 @@
   .lane-options label:active {transform:translateY(1px)}
   @media(prefers-reduced-motion:reduce) {.lane-options label:hover,.lane-options label:active {transform:none}}
   .connection-block {border-top:1px solid var(--line);padding-top:22px}.connection-actions {margin:18px 0 8px;flex-wrap:wrap}.text-button {padding-left:0}
+  .definitions-block {border-top:1px solid var(--line);padding-top:22px;margin-top:22px}
+  .definitions-head {justify-content:space-between;gap:18px;flex-wrap:wrap}
+  .definitions-head b {font-size:13px;font-weight:600}.definitions-head small {display:block;margin-top:5px;max-width:340px}
+  .definitions-head button {font-size:12px}
+  .unavailable {margin-top:14px}
   @media(max-width:430px){.form-grid {grid-template-columns:1fr}.lane-options {grid-template-columns:1fr}}
 </style>

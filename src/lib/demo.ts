@@ -1,4 +1,7 @@
-import type { ActiveItem, Kind, Node, Run, Settings, Snapshot, WizardState } from './types';
+import type {
+  ActiveItem, AddDefinitionInput, ChangeResult, ControlStatus, Definition, Kind, ModelSelection,
+  Node, Run, Settings, Snapshot, WizardState
+} from './types';
 
 const epoch = Date.now();
 const key = 'agent-monitor.demo.v2';
@@ -85,4 +88,86 @@ export function snapshot(): Snapshot {
   for (const n of nodes) summary[n.status]++;
   return { generatedAt:now, dsh:{online,heartbeatAgeMs:w.heartbeatAgeMs,version:w.dshVersion,pid:w.dshPid,statePath:w.bridgeStateFile},
     errorWindowMs:state.errorWindowMs,summary,nodes,activeItems:activeItems.sort((a,b)=>b.startedAt-a.startedAt) };
+}
+
+/* Control-plane stubs (spec §9). The browser demo has no DSH bridge, so the
+   panel renders against fixtures: one app-generated, one foreign, one app-override. */
+
+let definitionRows: Definition[] = [
+  { id:'tool-subagent-researcher', kind:'preset-tool', toolName:'subagent_researcher', laneId:'researcher',
+    providerName:null, presetId:'researcher', model:{provider:'anthropic',model:''}, bundleName:'generated-researcher',
+    owned:'app-generated', enabled:true, removable:true },
+  { id:'tool-subagent-claude', kind:'provider-tool', toolName:'subagent_claude', laneId:'claude',
+    providerName:'claude', presetId:null, model:{provider:'anthropic',model:''}, bundleName:'claude-subagent-profiles',
+    owned:'foreign', enabled:true, removable:false },
+  { id:'tool-subagent-codex', kind:'provider-tool', toolName:'subagent_codex', laneId:'codex',
+    providerName:'codex', presetId:null, model:{provider:'openai',model:'gpt-5.3-codex'}, bundleName:'override-codex',
+    owned:'app-override', enabled:false, removable:false }
+];
+
+export function controlStatus(): ControlStatus {
+  return online
+    ? { available:true, reason:null }
+    : { available:false, reason:'control plane unavailable: socket file missing' };
+}
+
+export function definitions(): Definition[] { return definitionRows.map(d => ({...d})); }
+
+export function addDefinition(input: AddDefinitionInput): ChangeResult {
+  if (definitionRows.some(d => d.laneId === input.slug)) {
+    throw new Error(`DUPLICATE_SLUG: a definition named "${input.slug}" already exists`);
+  }
+  const tool = input.kind === 'provider-tool' || input.kind === 'preset-tool'
+    ? input.toolName
+    : input.toolName ?? `subagent_${input.slug.replaceAll('-', '_')}`;
+  const model = input.kind === 'provider-tool' ? input.model ?? null
+    : input.kind === 'preset-tool' ? input.agentOptions ?? null : input.agentOptions ?? null;
+  definitionRows = [...definitionRows, {
+    id:`tool-${tool}`, kind: input.kind === 'preset-create-tool' ? 'preset-tool' : input.kind,
+    toolName: tool, laneId: input.slug, providerName:null,
+    presetId: input.kind === 'preset-tool' ? input.agentPreset : input.slug,
+    model, bundleName:`generated-${input.slug}`, owned:'app-generated', enabled:true, removable:true
+  }];
+  return { changed:true, application:'applied', restartReason:null, stage:'install', target:`generated-${input.slug}` };
+}
+
+export function removeDefinition(bundleName: string): ChangeResult {
+  const target = definitionRows.find(d => d.bundleName === bundleName);
+  if (!target) throw new Error(`NOT_FOUND: no definition in bundle "${bundleName}"`);
+  if (!target.removable) throw new Error('NOT_OWNED: this definition belongs to a bundle the app did not create');
+  definitionRows = definitionRows.filter(d => d.bundleName !== bundleName);
+  return { changed:true, application:'applied', restartReason:null, stage:'remove', target:bundleName };
+}
+
+export function setDefinitionEnabled(entryId: string, enabled: boolean): ChangeResult {
+  const target = definitionRows.find(d => d.id === entryId);
+  if (!target) throw new Error(`NOT_FOUND: no definition with id "${entryId}"`);
+  definitionRows = definitionRows.map(d => d.id === entryId ? {...d, enabled} : d);
+  return { changed:true, application:'applied', restartReason:null, stage:'enable', target:entryId };
+}
+
+export function setDefinitionDefaultModel(
+  targetId: string, provider: string, model: string, reasoningEffort?: string
+): ChangeResult {
+  const target = definitionRows.find(d => d.id === targetId);
+  if (!target) throw new Error(`NOT_FOUND: no definition with id "${targetId}"`);
+  definitionRows = definitionRows.map(d => d.id === targetId
+    ? {...d, model:{provider, model, ...(reasoningEffort ? {reasoningEffort} : {})}}
+    : d);
+  return { changed:true, application:'applied', restartReason:null, stage:'model', target:targetId };
+}
+
+export function selectChildModel(
+  childSessionId: string, provider: string, model: string, reasoningEffort?: string
+): ModelSelection {
+  if (childSessionId === 'session-bca674a2-22ac') {
+    throw new Error('CONTINUATION_UNAVAILABLE: the child session is no longer live');
+  }
+  return { provider, model, ...(reasoningEffort ? {reasoningEffort} : {}) };
+}
+
+export function interruptChild(childSessionId: string): void {
+  if (childSessionId === 'session-bca674a2-22ac') {
+    throw new Error('NOT_RESUMABLE: this child cannot be resumed');
+  }
 }
