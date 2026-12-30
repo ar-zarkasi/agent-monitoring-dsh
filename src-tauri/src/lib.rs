@@ -5,8 +5,8 @@
 mod aggregator;
 mod bridge_reader;
 mod collector;
-mod control_client;
-mod control_models;
+pub mod control_client;
+pub mod control_models;
 mod models;
 mod settings;
 
@@ -18,7 +18,7 @@ use serde_json::json;
 use tauri::{Manager, State};
 
 use control_client::ControlClient;
-use control_models::{ControlStatus, Definition};
+use control_models::{ControlStatus, Definition, ModelSelection};
 use models::{Settings, Snapshot, WizardState};
 
 /// Snapshot results are cheap to recompute but `ps` + transcript scanning
@@ -27,6 +27,9 @@ use models::{Settings, Snapshot, WizardState};
 const SNAPSHOT_CACHE_MS: u128 = 1_000;
 const CONTROL_STATUS_TIMEOUT: Duration = Duration::from_secs(2);
 const LIST_DEFINITIONS_TIMEOUT: Duration = Duration::from_secs(5);
+/// The bridge itself gives `selectChildModel` 10s; allow headroom over that.
+const SELECT_CHILD_MODEL_TIMEOUT: Duration = Duration::from_secs(15);
+const INTERRUPT_CHILD_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -142,6 +145,73 @@ fn list_subagent_definitions(state: State<AppState>) -> Result<Vec<Definition>, 
         .map_err(|err| err.to_string())?;
     serde_json::from_value::<Vec<Definition>>(result)
         .map_err(|err| format!("invalid listDefinitions response: {err}"))
+}
+
+/// Command body for `select_child_model`, split out so the exact `CODE:
+/// message` error surface (spec §12.2) is testable without a Tauri runtime.
+pub fn select_child_model_impl(
+    client: &ControlClient,
+    child_session_id: &str,
+    provider: &str,
+    model: &str,
+    reasoning_effort: Option<&str>,
+) -> Result<ModelSelection, String> {
+    let mut params = json!({
+        "childSessionId": child_session_id,
+        "provider": provider,
+        "model": model,
+    });
+    if let Some(effort) = reasoning_effort {
+        params["reasoningEffort"] = json!(effort);
+    }
+    let result = client
+        .call(
+            "selectChildModel",
+            params,
+            SELECT_CHILD_MODEL_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+    let selected = result
+        .get("selected")
+        .ok_or_else(|| "invalid selectChildModel response: missing selected".to_string())?;
+    serde_json::from_value::<ModelSelection>(selected.clone())
+        .map_err(|err| format!("invalid selectChildModel response: {err}"))
+}
+
+/// Command body for `interrupt_child`; same `CODE: message` convention.
+pub fn interrupt_child_impl(client: &ControlClient, child_session_id: &str) -> Result<(), String> {
+    client
+        .call(
+            "interruptChild",
+            json!({"childSessionId": child_session_id}),
+            INTERRUPT_CHILD_TIMEOUT,
+        )
+        .map(|_| ())
+        .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn select_child_model(
+    state: State<AppState>,
+    child_session_id: String,
+    provider: String,
+    model: String,
+    reasoning_effort: Option<String>,
+) -> Result<ModelSelection, String> {
+    let client = current_control_client(&state);
+    select_child_model_impl(
+        &client,
+        &child_session_id,
+        &provider,
+        &model,
+        reasoning_effort.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn interrupt_child(state: State<AppState>, child_session_id: String) -> Result<(), String> {
+    let client = current_control_client(&state);
+    interrupt_child_impl(&client, &child_session_id)
 }
 
 fn invalidate_cache(state: &State<AppState>) {
@@ -272,6 +342,8 @@ pub fn run() {
             open_state_dir,
             get_control_status,
             list_subagent_definitions,
+            select_child_model,
+            interrupt_child,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

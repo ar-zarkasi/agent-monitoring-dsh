@@ -35,6 +35,19 @@ pub struct ControlStatus {
     pub reason: Option<String>,
 }
 
+/// The model selection a DSH-native child actually runs on after
+/// `selectChildModel` applies it (`references/spec.md` §12.2). The bridge
+/// echoes whatever `ctx.subagents.selectModel` resolved, so the optional
+/// reasoning effort is passed through as-is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelSelection {
+    pub provider: String,
+    pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
