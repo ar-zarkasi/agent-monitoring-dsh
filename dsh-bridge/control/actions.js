@@ -2,6 +2,7 @@
 // actions here; socket-server.js is the only caller of dispatchAction().
 
 import { computeLaneIdFromToolName } from '../index.js';
+import { interruptChild, selectChildModel } from './child-model.js';
 
 function normalizeOwned(marker) {
   if (!marker || typeof marker !== 'object') return 'foreign';
@@ -157,6 +158,8 @@ async function handleListDefinitions(ctx) {
 const handlers = new Map([
   ['ping', handlePing],
   ['listDefinitions', handleListDefinitions],
+  ['selectChildModel', selectChildModel],
+  ['interruptChild', interruptChild],
 ]);
 
 export async function dispatchAction(ctx, name, params) {
@@ -172,6 +175,9 @@ export async function dispatchAction(ctx, name, params) {
     const result = await handler(ctx, params);
     return { ok: true, result };
   } catch (err) {
+    if (err && err.expose === true && typeof err.code === 'string') {
+      return { ok: false, error: { code: err.code, message: err.message } };
+    }
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { code: 'INTERNAL', message } };
   }
