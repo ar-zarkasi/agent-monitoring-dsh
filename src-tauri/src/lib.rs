@@ -18,7 +18,7 @@ use serde_json::json;
 use tauri::{Manager, State};
 
 use control_client::ControlClient;
-use control_models::{ChangeResult, ControlStatus, Definition, ModelSelection};
+use control_models::{AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection};
 use models::{Settings, Snapshot, WizardState};
 
 /// Snapshot results are cheap to recompute but `ps` + transcript scanning
@@ -34,6 +34,11 @@ const INTERRUPT_CHILD_TIMEOUT: Duration = Duration::from_secs(5);
 /// slower than a pure in-process action; the bridge's own file-lock timeout
 /// is the long pole, so allow generous headroom.
 const SET_DEFINITION_DEFAULT_MODEL_TIMEOUT: Duration = Duration::from_secs(30);
+/// The task brief suggested 10s for the definition-mutation commands; raised
+/// to 30s to match `SET_DEFINITION_DEFAULT_MODEL_TIMEOUT`: all of these run
+/// through the bridge's `apply()` file lock plus `installBundle`/`removeBundle`
+/// (which may run pnpm), so the same generous headroom applies.
+const DEFINITION_MUTATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -264,6 +269,96 @@ fn set_definition_default_model(
     )
 }
 
+/// Command body for `add_subagent_definition`; same `CODE: message`
+/// convention as the other control commands.
+pub fn add_subagent_definition_impl(
+    client: &ControlClient,
+    input: AddDefinitionInput,
+) -> Result<ChangeResult, String> {
+    let params =
+        serde_json::to_value(&input).map_err(|err| format!("invalid addDefinition input: {err}"))?;
+    let result = client
+        .call("addDefinition", params, DEFINITION_MUTATION_TIMEOUT)
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<ChangeResult>(result)
+        .map_err(|err| format!("invalid addDefinition response: {err}"))
+}
+
+/// Command body for `remove_subagent_definition`; same `CODE: message`
+/// convention as the other control commands.
+pub fn remove_subagent_definition_impl(
+    client: &ControlClient,
+    bundle_name: &str,
+) -> Result<ChangeResult, String> {
+    let result = client
+        .call(
+            "removeDefinition",
+            json!({ "bundleName": bundle_name }),
+            DEFINITION_MUTATION_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<ChangeResult>(result)
+        .map_err(|err| format!("invalid removeDefinition response: {err}"))
+}
+
+/// Command body for `set_definition_enabled`; same `CODE: message`
+/// convention as the other control commands. The bridge requires exactly one
+/// of `entryId` / `bundleName`; both-absent stays legal here so the bridge's
+/// own `INVALID_INPUT` rejection surfaces to the UI unchanged.
+pub fn set_definition_enabled_impl(
+    client: &ControlClient,
+    entry_id: Option<&str>,
+    bundle_name: Option<&str>,
+    enabled: bool,
+) -> Result<ChangeResult, String> {
+    let mut params = serde_json::Map::new();
+    if let Some(entry_id) = entry_id {
+        params.insert("entryId".to_string(), json!(entry_id));
+    }
+    if let Some(bundle_name) = bundle_name {
+        params.insert("bundleName".to_string(), json!(bundle_name));
+    }
+    params.insert("enabled".to_string(), json!(enabled));
+    let result = client
+        .call(
+            "setDefinitionEnabled",
+            serde_json::Value::Object(params),
+            DEFINITION_MUTATION_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<ChangeResult>(result)
+        .map_err(|err| format!("invalid setDefinitionEnabled response: {err}"))
+}
+
+#[tauri::command]
+fn add_subagent_definition(
+    state: State<AppState>,
+    input: AddDefinitionInput,
+) -> Result<ChangeResult, String> {
+    let client = current_control_client(&state);
+    add_subagent_definition_impl(&client, input)
+}
+
+#[tauri::command]
+fn remove_subagent_definition(
+    state: State<AppState>,
+    bundle_name: String,
+) -> Result<ChangeResult, String> {
+    let client = current_control_client(&state);
+    remove_subagent_definition_impl(&client, &bundle_name)
+}
+
+#[tauri::command]
+fn set_definition_enabled(
+    state: State<AppState>,
+    entry_id: Option<String>,
+    bundle_name: Option<String>,
+    enabled: bool,
+) -> Result<ChangeResult, String> {
+    let client = current_control_client(&state);
+    set_definition_enabled_impl(&client, entry_id.as_deref(), bundle_name.as_deref(), enabled)
+}
+
 fn invalidate_cache(state: &State<AppState>) {
     let mut cache = state.cache.lock().unwrap();
     cache.computed_at = None;
@@ -395,6 +490,9 @@ pub fn run() {
             select_child_model,
             interrupt_child,
             set_definition_default_model,
+            add_subagent_definition,
+            remove_subagent_definition,
+            set_definition_enabled,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

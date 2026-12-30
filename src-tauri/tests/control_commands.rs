@@ -10,8 +10,10 @@ use std::thread::{self, JoinHandle};
 
 use agent_monitoring_lib::control_client::ControlClient;
 use agent_monitoring_lib::{
-    interrupt_child_impl, select_child_model_impl, set_definition_default_model_impl,
+    add_subagent_definition_impl, interrupt_child_impl, remove_subagent_definition_impl,
+    select_child_model_impl, set_definition_default_model_impl, set_definition_enabled_impl,
 };
+use agent_monitoring_lib::control_models::{AddDefinitionInput, DefinitionModel, Persona};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -131,6 +133,297 @@ fn control_commands_report_unavailable_without_control_plane() {
     assert_eq!(err, "control plane unavailable");
     let err = interrupt_child_impl(&client, "child-1").unwrap_err();
     assert_eq!(err, "control plane unavailable");
+    let err = add_subagent_definition_impl(&client, sample_provider_tool_input()).unwrap_err();
+    assert_eq!(err, "control plane unavailable");
+    let err = remove_subagent_definition_impl(&client, "some-bundle").unwrap_err();
+    assert_eq!(err, "control plane unavailable");
+    let err =
+        set_definition_enabled_impl(&client, Some("entry-1"), None, true).unwrap_err();
+    assert_eq!(err, "control plane unavailable");
+}
+
+fn sample_provider_tool_input() -> AddDefinitionInput {
+    AddDefinitionInput::ProviderTool {
+        slug: "researcher".to_string(),
+        claude_config_dir: None,
+        codex: None,
+        permission_mode: None,
+        tool_name: "subagent_researcher".to_string(),
+        model: None,
+    }
+}
+
+#[test]
+fn add_subagent_definition_sends_provider_tool_wire_shape() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "addDefinition");
+        assert_eq!(
+            req["params"],
+            json!({
+                "kind": "provider-tool",
+                "slug": "researcher",
+                "claudeConfigDir": "~/.claude",
+                "toolName": "subagent_researcher",
+                "model": {"provider": "anthropic", "model": "claude-sonnet-4"}
+            })
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {
+                "changed": true,
+                "application": "applied",
+                "stage": "install",
+                "target": "@agent-monitor-generated/researcher"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let result = add_subagent_definition_impl(
+        &client,
+        AddDefinitionInput::ProviderTool {
+            slug: "researcher".to_string(),
+            claude_config_dir: Some("~/.claude".to_string()),
+            codex: None,
+            permission_mode: None,
+            tool_name: "subagent_researcher".to_string(),
+            model: Some(DefinitionModel {
+                provider: "anthropic".to_string(),
+                model: "claude-sonnet-4".to_string(),
+                reasoning_effort: None,
+            }),
+        },
+    )
+    .unwrap();
+    assert!(result.changed);
+    assert_eq!(result.application, "applied");
+    assert_eq!(result.stage, "install");
+    handle.join().unwrap();
+}
+
+#[test]
+fn add_subagent_definition_sends_preset_create_tool_wire_shape() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "addDefinition");
+        assert_eq!(
+            req["params"],
+            json!({
+                "kind": "preset-create-tool",
+                "slug": "writer",
+                "displayName": "Writer",
+                "description": "Drafts release notes",
+                "persona": {"text": "You are a writer."},
+                "skillDirs": ["/Users/me/skills"],
+                "toolName": "subagent_writer",
+                "modelSelection": true,
+                "agentOptions": {
+                    "provider": "anthropic",
+                    "model": "claude-sonnet-4",
+                    "reasoningEffort": "high"
+                }
+            })
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {
+                "changed": true,
+                "application": "restart-required",
+                "restartReason": "no-hmr",
+                "stage": "install",
+                "target": "@agent-monitor-generated/writer"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let result = add_subagent_definition_impl(
+        &client,
+        AddDefinitionInput::PresetCreateTool {
+            slug: "writer".to_string(),
+            display_name: "Writer".to_string(),
+            description: "Drafts release notes".to_string(),
+            persona: Persona::Text {
+                text: "You are a writer.".to_string(),
+            },
+            skill_dirs: Some(vec!["/Users/me/skills".to_string()]),
+            tool_name: Some("subagent_writer".to_string()),
+            model_selection: Some(true),
+            agent_options: Some(DefinitionModel {
+                provider: "anthropic".to_string(),
+                model: "claude-sonnet-4".to_string(),
+                reasoning_effort: Some("high".to_string()),
+            }),
+        },
+    )
+    .unwrap();
+    assert_eq!(result.application, "restart-required");
+    assert_eq!(result.restart_reason.as_deref(), Some("no-hmr"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn add_subagent_definition_surfaces_rejected_error_as_string() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |_req| {
+        json!({
+            "id": "_",
+            "ok": false,
+            "error": {"code": "INVALID_SLUG", "message": "bad slug"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let result = add_subagent_definition_impl(&client, sample_provider_tool_input());
+    assert!(result.is_err());
+    assert!(result.unwrap_err().contains("INVALID_SLUG"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn add_subagent_definition_reports_invalid_response_shape() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        // Missing `stage`/`target`: a deserialize failure must surface as an
+        // error string, never a panic in the command.
+        json!({"id": req["id"], "ok": true, "result": {"changed": true}})
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let err = add_subagent_definition_impl(&client, sample_provider_tool_input()).unwrap_err();
+    assert!(err.starts_with("invalid addDefinition response:"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn remove_subagent_definition_sends_bundle_name_and_returns_change_result() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "removeDefinition");
+        assert_eq!(
+            req["params"],
+            json!({"bundleName": "@agent-monitor-generated/researcher"})
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {
+                "changed": true,
+                "application": "applied",
+                "stage": "remove",
+                "target": "@agent-monitor-generated/researcher"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let result =
+        remove_subagent_definition_impl(&client, "@agent-monitor-generated/researcher").unwrap();
+    assert!(result.changed);
+    assert_eq!(result.stage, "remove");
+    handle.join().unwrap();
+}
+
+#[test]
+fn remove_subagent_definition_error_string_starts_with_bridge_code() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |_req| {
+        json!({
+            "id": "_",
+            "ok": false,
+            "error": {
+                "code": "NOT_REMOVABLE",
+                "message": "Bundle is not app-generated and cannot be removed: x"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let err = remove_subagent_definition_impl(&client, "x").unwrap_err();
+    assert!(err.starts_with("NOT_REMOVABLE"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn set_definition_enabled_sends_entry_id_when_present() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "setDefinitionEnabled");
+        // entryId wins; bundleName must be absent, not null.
+        assert_eq!(
+            req["params"],
+            json!({"entryId": "tool-subagent-claude", "enabled": true})
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {
+                "changed": true,
+                "application": "applied",
+                "stage": "toggle",
+                "target": "tool-subagent-claude"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let result = set_definition_enabled_impl(&client, Some("tool-subagent-claude"), None, true)
+        .unwrap();
+    assert!(result.changed);
+    handle.join().unwrap();
+}
+
+#[test]
+fn set_definition_enabled_falls_back_to_bundle_name() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(
+            req["params"],
+            json!({"bundleName": "@agent-monitor-generated/writer", "enabled": false})
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {
+                "changed": true,
+                "application": "applied",
+                "stage": "toggle",
+                "target": "@agent-monitor-generated/writer"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    set_definition_enabled_impl(
+        &client,
+        None,
+        Some("@agent-monitor-generated/writer"),
+        false,
+    )
+    .unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
+fn set_definition_enabled_surfaces_bridge_validation_error() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |_req| {
+        json!({
+            "id": "_",
+            "ok": false,
+            "error": {"code": "INVALID_INPUT", "message": "entryId or bundleName is required"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    // Both targets None is legal at the Rust boundary; the bridge owns the
+    // validation and its error surfaces as `INVALID_INPUT: ...`.
+    let err = set_definition_enabled_impl(&client, None, None, true).unwrap_err();
+    assert!(err.starts_with("INVALID_INPUT"));
+    handle.join().unwrap();
 }
 
 #[test]
