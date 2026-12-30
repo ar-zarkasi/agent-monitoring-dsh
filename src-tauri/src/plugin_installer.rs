@@ -598,13 +598,26 @@ fn ensure_profile_bundles(profile_dir: &Path, bundle_names: &[String]) -> Result
     Ok(())
 }
 
+fn is_asar_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        component
+            .as_os_str()
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(".asar")
+    })
+}
+
 fn resolve_dsh_cli_bin(dsh_node: &Path) -> Result<PathBuf, String> {
     let candidates = [
         dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js"),
         dsh_node.join("lib/bin.js"),
     ];
     for candidate in candidates {
-        if candidate.is_file() {
+        // Inside app.asar the entry is a virtual file: Rust's OS-level stat
+        // cannot see it, but Electron-as-node can load it. Accept the known
+        // layout when a path component ends in `.asar`.
+        if candidate.is_file() || is_asar_path(&candidate) {
             return Ok(candidate);
         }
     }
@@ -975,6 +988,16 @@ mod tests {
                 })
             })
         }
+    }
+
+    #[test]
+    fn resolve_cli_bin_accepts_virtual_asar_path_without_real_file() {
+        let root = tempdir().unwrap();
+        let dsh_node = root.path().join("Resources/app.asar/dsh");
+        fs::create_dir_all(&dsh_node).unwrap();
+        let resolved = resolve_dsh_cli_bin(&dsh_node).unwrap();
+        assert!(is_asar_path(&resolved));
+        assert!(resolved.ends_with("node_modules/@deepseek-ai/dsh/lib/bin.js"));
     }
 
     fn setup_dsh_tools(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
