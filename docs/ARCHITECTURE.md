@@ -101,8 +101,8 @@ Two continuable provider bundles (`dsh-provider-claude-continuable`,
 registers a Cordis control service. `externalModelSwitch` in `dsh-bridge` delegates to it.
 The switch waits for a turn boundary up to `graceMs`. Otherwise it hard-interrupts the turn.
 Codex switches in place with a per-turn `model` on the same thread (confirmed live). Claude
-uses streaming `setModel()` and `interrupt()` (the streaming core is live-verified; end-to-end
-provider install in a DSH profile is still pending). The
+uses streaming `setModel()` and `interrupt()` (streaming core and end-to-end DSH switch/
+hard-stop continuation both live-verified). The
 caveats (no rollback of in-flight tool effects, elevated session lifetime) are in the README
 "Known limitations" section.
 

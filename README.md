@@ -109,15 +109,15 @@ is not:
   `dsh-bridge/spikes/codex-thread-model-switch.mjs`). The provider continues in place on
   the same thread; there is no new-thread-plus-summary fallback. The full provider path
   inside a running DSH profile has not been exercised yet.
-- **Claude: streaming core verified live; end-to-end provider install pending.** With the logged-in personal profile, `dsh-bridge/spikes/claude-streaming-model-switch.mjs` verified `setModel('claude-sonnet-5')` visible in the next `system/init` and turn result (`ALPHA` → `BETA`), `interrupt()` resolving with `{still_queued:[]}` without killing the Query, and recovery (`RECOVERED`) on the same session after the interrupted turn. End-to-end verification still requires installing `dsh-provider-claude-continuable` into a scratch DSH profile and restarting that instance.
+- **Claude: end-to-end live verified in DSH.** With the logged-in personal profile (`CLAUDE_CONFIG_DIR=~/.claude-profiles/personal`), `dsh-provider-claude-continuable` was exercised through the real desktop DSH bridge: a live run switched at a natural turn boundary (`outcome: switched`) and completed `CLAUDE_SWITCHED_OK`; a second run was hard-stopped during an in-flight `sleep` (`outcome: hard-stopped`, in-flight tool effects not rolled back), continued on `claude-sonnet-5`, and completed `CLAUDE_DONE_OK`. The parent received one completion notice per run. The streaming spike independently verified `setModel('claude-sonnet-5')` (`ALPHA` → `BETA`), `interrupt()` receipt `{still_queued:[]}`, and recovery (`RECOVERED`) on the same Query.
 - **Elevated session lifetime.** The new providers hold a subprocess and a credentialed
   session open for the whole run, not just one turn. Those sessions can be elevated:
   Claude `bypassPermissions`, Codex `dangerously-bypass-approvals-and-sandbox` (sandbox
   `danger-full-access`). Defaults are `dontAsk` for Claude and `never` approval for Codex.
   Such a session has a larger blast radius than the one-shot wrappers for as long as it
-  stays open. Disposal follows the shipped wrappers' termination tiers. This is implemented
-  and covered by fake-based tests, not observed against a live held-open session. A DSH
-  restart still ends every in-flight external run.
+  stays open. Disposal follows the shipped wrappers' termination tiers. A DSH restart
+  still ends every in-flight external run. The live Claude verification ran with
+  `permissionMode: bypassPermissions` configured on the continuable provider row.
 - **Bundle changes need profile recomposition.** DSH does not reload a bundle patch that
   was rewritten on disk. Definition and model changes are installed as override bundles
   through `pluginManager`, and some installs return `restart-required`. See

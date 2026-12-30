@@ -161,3 +161,14 @@ against a real service.
   account-valid ids like `claude-sonnet-5`.)
 - **Process lifetime.** A live held-open `Query` stayed alive across `interrupt()` and
   `setModel()`; the DSH wrapper terminates it only through the SDK's `kill()` path.
+- **End-to-end continuable providers (live verified).** `dsh-provider-claude-continuable`
+  and `dsh-provider-codex-continuable` were loaded through the desktop profile after
+  installing them, and switched through the bridge control socket:
+  - Claude: `externalModelSwitch` during a `sleep` returned `outcome: switched` at a
+    natural boundary for one run (`CLAUDE_SWITCHED_OK` observed), and `outcome:
+    hard-stopped` for another; the hard-stopped run continued on `claude-sonnet-5` and
+    completed `CLAUDE_DONE_OK`. (The first live attempt exposed and fixed a provider bug:
+    intentional interrupt results were treated as failures and no continuation prompt was
+    pushed after `setModel`.)
+  - Codex: `externalModelSwitch` during a `sleep` returned `outcome: hard-stopped`;
+    the provider continued the same run and the parent received `CODEX_DONE_OK` once.
