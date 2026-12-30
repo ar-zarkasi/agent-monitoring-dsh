@@ -12,6 +12,7 @@ use agent_monitoring_lib::control_client::ControlClient;
 use agent_monitoring_lib::{
     add_subagent_definition_impl, interrupt_child_impl, remove_subagent_definition_impl,
     select_child_model_impl, set_definition_default_model_impl, set_definition_enabled_impl,
+    switch_external_model_impl,
 };
 use agent_monitoring_lib::control_models::{AddDefinitionInput, DefinitionModel, Persona};
 use serde_json::{Value, json};
@@ -139,6 +140,9 @@ fn control_commands_report_unavailable_without_control_plane() {
     assert_eq!(err, "control plane unavailable");
     let err =
         set_definition_enabled_impl(&client, Some("entry-1"), None, true).unwrap_err();
+    assert_eq!(err, "control plane unavailable");
+    let err = switch_external_model_impl(&client, "run-1", "claude", "claude-sonnet-4", None)
+        .unwrap_err();
     assert_eq!(err, "control plane unavailable");
 }
 
@@ -521,5 +525,124 @@ fn set_definition_default_model_error_string_starts_with_bridge_code() {
     let err = set_definition_default_model_impl(&client, "nope", "p", "m", None).unwrap_err();
     assert!(err.starts_with("TARGET_NOT_FOUND"));
     assert!(err.contains("No definition row with id: nope"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn switch_external_model_sends_camel_case_params_and_returns_outcome() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "externalModelSwitch");
+        assert_eq!(
+            req["params"],
+            json!({
+                "runId": "claude-run-7",
+                "provider": "claude",
+                "model": "claude-sonnet-4",
+                "graceMs": 4000
+            })
+        );
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {"outcome": "switched", "detail": null}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let outcome =
+        switch_external_model_impl(&client, "claude-run-7", "claude", "claude-sonnet-4", Some(4000))
+            .unwrap();
+    assert_eq!(outcome.outcome, "switched");
+    assert_eq!(outcome.detail, None);
+    handle.join().unwrap();
+}
+
+#[test]
+fn switch_external_model_omits_grace_ms_when_unset() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        // graceMs absent, not null: the bridge applies its own default grace
+        // to exactly the documented shape.
+        assert_eq!(req["params"].get("graceMs"), None);
+        json!({
+            "id": req["id"],
+            "ok": true,
+            "result": {"outcome": "switched"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let outcome =
+        switch_external_model_impl(&client, "codex-run-3", "codex", "gpt-5.2-codex", None).unwrap();
+    assert_eq!(outcome.outcome, "switched");
+    assert_eq!(outcome.detail, None);
+    handle.join().unwrap();
+}
+
+#[test]
+fn switch_external_model_passes_hard_stopped_detail_through() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |_req| {
+        json!({
+            "id": "_",
+            "ok": true,
+            "result": {
+                "outcome": "hard-stopped",
+                "detail": "turn aborted before boundary; in-flight tool effects may be incomplete"
+            }
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let outcome =
+        switch_external_model_impl(&client, "codex-run-3", "codex", "gpt-5.2-codex", Some(2000))
+            .unwrap();
+    assert_eq!(outcome.outcome, "hard-stopped");
+    assert_eq!(
+        outcome.detail.as_deref(),
+        Some("turn aborted before boundary; in-flight tool effects may be incomplete")
+    );
+    handle.join().unwrap();
+}
+
+#[test]
+fn switch_external_model_failed_outcome_is_a_result_not_an_error() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |_req| {
+        // Spec §10.4 step 5: a provider/session failure finalizes the run as a
+        // normal error result and reports `failed` — a terminal structured
+        // outcome, not an exception-style bridge error.
+        json!({
+            "id": "_",
+            "ok": true,
+            "result": {"outcome": "failed", "detail": "stream closed before the boundary"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let outcome = switch_external_model_impl(&client, "run-x", "claude", "m", None).unwrap();
+    assert_eq!(outcome.outcome, "failed");
+    assert_eq!(outcome.detail.as_deref(), Some("stream closed before the boundary"));
+    handle.join().unwrap();
+}
+
+#[test]
+fn switch_external_model_error_string_starts_with_bridge_code() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        json!({
+            "id": req["id"],
+            "ok": false,
+            "error": {"code": "TARGET_NOT_FOUND", "message": "no continuable run: run-404"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let err =
+        switch_external_model_impl(&client, "run-404", "claude", "claude-sonnet-4", None)
+            .unwrap_err();
+    assert!(err.starts_with("TARGET_NOT_FOUND"));
+    assert!(err.contains("no continuable run: run-404"));
     handle.join().unwrap();
 }
