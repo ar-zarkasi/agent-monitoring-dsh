@@ -1,0 +1,28 @@
+{
+  "name": "@local/dsh-provider-claude-continuable",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Continuable Claude Code subagent provider that keeps one open SubagentRun across graceful model switches.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.4.0-rc.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.263"
+  }
+}

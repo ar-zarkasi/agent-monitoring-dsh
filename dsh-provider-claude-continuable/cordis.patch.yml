@@ -1,0 +1,14 @@
+# Cordis bundle patch for the continuable Claude Code subagent provider.
+# Registers one provider instance under a name distinct from the shipped
+# `claude-code` provider, plus its subagent tool row.
+- insert:
+    - id: subagent-claude-continuable
+      name: '@local/dsh-provider-claude-continuable'
+      config:
+        providerName: claude-continuable
+    - id: tool-subagent-claude-continuable
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: claude-continuable
+        toolName: subagent_claude_continuable
+        maxDepth: provider-managed
