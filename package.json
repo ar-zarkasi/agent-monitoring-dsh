@@ -1,6 +1,6 @@
 {
   "name": "agent-monitoring",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Standalone macOS dashboard for DSH and external AI agent activity",
   "type": "module",
   "scripts": {
