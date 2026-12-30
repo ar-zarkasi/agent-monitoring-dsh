@@ -11,18 +11,22 @@ mod models;
 pub mod plugin_installer;
 mod settings;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use control_client::ControlClient;
 use control_models::{
     AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection, SwitchOutcome,
 };
 use models::{Settings, Snapshot, WizardState};
+use plugin_installer::{
+    install_plugins, plugin_resource_root, read_install_status, PluginInstallResult,
+    PluginInstallStatus,
+};
 
 /// Snapshot results are cheap to recompute but `ps` + transcript scanning
 /// are not free; cache for a short window so a UI polling at a sub-second
@@ -47,6 +51,8 @@ const DEFINITION_MUTATION_TIMEOUT: Duration = Duration::from_secs(30);
 /// a generous fixed headroom over any sane grace keeps the command terminal.
 const SWITCH_EXTERNAL_MODEL_TIMEOUT: Duration = Duration::from_secs(60);
 const LIST_EXTERNAL_CONTINUABLE_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_DSH_APP_BUNDLE: &str = "/Applications/DeepSeek Harness.app";
+const DEFAULT_DSH_PROFILE: &str = "desktop";
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -518,6 +524,138 @@ fn open_state_dir(state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DshPaths {
+    pub dsh_cli: PathBuf,
+    pub dsh_node: PathBuf,
+}
+
+/// Resolve the DSH Desktop executable and runtime root inside a macOS `.app`.
+///
+/// In a packaged app `app.asar` is a single archive file; `app.asar/dsh` is a
+/// virtual path that Electron's fs layer resolves, so it must not be required
+/// to be a directory on disk.
+pub fn resolve_dsh_paths(app_bundle: &Path) -> Result<DshPaths, String> {
+    if !app_bundle.is_dir() {
+        return Err(format!(
+            "DSH_NOT_FOUND: DSH app bundle not found at {}",
+            app_bundle.display()
+        ));
+    }
+    let dsh_cli = app_bundle.join("Contents/MacOS/DeepSeek Harness");
+    if !dsh_cli.is_file() {
+        return Err(format!(
+            "DSH_NOT_FOUND: DSH executable not found: {}",
+            dsh_cli.display()
+        ));
+    }
+    let resources_dir = app_bundle.join("Contents/Resources");
+    let dsh_node = resources_dir.join("app.asar/dsh");
+    let asar_path = resources_dir.join("app.asar");
+    if !dsh_node.is_dir() && !asar_path.is_file() {
+        return Err(format!(
+            "DSH_NOT_FOUND: DSH runtime not found under {}",
+            resources_dir.display()
+        ));
+    }
+    Ok(DshPaths { dsh_cli, dsh_node })
+}
+
+pub fn profile_name_from_env(raw: Option<&str>) -> String {
+    raw.map(str::trim)
+        .filter(|name| {
+            !name.is_empty()
+                && *name != "."
+                && *name != ".."
+                && !name.contains(['/', '\\'])
+        })
+        .unwrap_or(DEFAULT_DSH_PROFILE)
+        .to_string()
+}
+
+pub fn staging_root_for_home(home: &Path) -> PathBuf {
+    home.join(".dsh/agent-monitor/plugins")
+}
+
+pub fn profile_dir_for_home(home: &Path, profile: &str) -> PathBuf {
+    home.join(".dsh/profiles").join(profile)
+}
+
+fn home_dir() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "HOME_NOT_FOUND: cannot resolve home directory".to_string())
+}
+
+fn current_profile_name() -> String {
+    profile_name_from_env(std::env::var("DSH_PROFILE").ok().as_deref())
+}
+
+/// Testable body of `get_plugin_install_status`.
+pub fn get_plugin_install_status_impl(
+    resource_dir: &Path,
+    staging_root: &Path,
+    bundled_version: &str,
+) -> PluginInstallStatus {
+    read_install_status(
+        &plugin_resource_root(resource_dir),
+        staging_root,
+        bundled_version,
+    )
+}
+
+/// Testable body of `install_dsh_plugins`.
+pub fn install_dsh_plugins_impl(
+    resource_dir: &Path,
+    staging_root: &Path,
+    profile_dir: &Path,
+    version: &str,
+    dsh_cli: &Path,
+    dsh_node: &Path,
+) -> Result<PluginInstallResult, String> {
+    install_plugins(
+        &plugin_resource_root(resource_dir),
+        staging_root,
+        profile_dir,
+        version,
+        dsh_cli,
+        dsh_node,
+    )
+}
+
+#[tauri::command]
+fn get_plugin_install_status(app: AppHandle) -> PluginInstallStatus {
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .unwrap_or_else(|_| PathBuf::from("/nonexistent/agent-monitoring/resources"));
+    let staging_root = home_dir()
+        .map(|home| staging_root_for_home(&home))
+        .unwrap_or_else(|_| PathBuf::from("/nonexistent/agent-monitoring/staging"));
+    get_plugin_install_status_impl(&resource_dir, &staging_root, env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
+fn install_dsh_plugins(app: AppHandle) -> Result<PluginInstallResult, String> {
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .map_err(|err| format!("RESOURCES_MISSING: resource dir unavailable: {err}"))?;
+    let home = home_dir()?;
+    let staging_root = staging_root_for_home(&home);
+    let profile_dir = profile_dir_for_home(&home, &current_profile_name());
+    let dsh_paths = resolve_dsh_paths(Path::new(DEFAULT_DSH_APP_BUNDLE))?;
+    install_dsh_plugins_impl(
+        &resource_dir,
+        &staging_root,
+        &profile_dir,
+        env!("CARGO_PKG_VERSION"),
+        &dsh_paths.dsh_cli,
+        &dsh_paths.dsh_node,
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -561,6 +699,8 @@ pub fn run() {
             set_definition_enabled,
             switch_external_model,
             list_external_continuable,
+            get_plugin_install_status,
+            install_dsh_plugins,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
