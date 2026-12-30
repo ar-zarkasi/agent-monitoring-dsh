@@ -9,6 +9,7 @@ import {
   removeDefinition,
   setDefinitionEnabled,
 } from './definitions.js';
+import { externalModelSwitch, listExternalContinuable } from './external-model.js';
 import { setDefinitionDefaultModel } from './model-override.js';
 
 function detectOwned(plugin, bundle) {
@@ -152,6 +153,8 @@ const handlers = new Map([
   ['removeDefinition', removeDefinition],
   ['setDefinitionEnabled', setDefinitionEnabled],
   ['setDefinitionDefaultModel', setDefinitionDefaultModel],
+  ['listExternalContinuable', listExternalContinuable],
+  ['externalModelSwitch', externalModelSwitch],
 ]);
 
 export async function dispatchAction(ctx, name, params) {
