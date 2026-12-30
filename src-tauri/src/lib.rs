@@ -8,6 +8,7 @@ mod collector;
 pub mod control_client;
 pub mod control_models;
 mod models;
+pub mod plugin_installer;
 mod settings;
 
 use std::path::PathBuf;
