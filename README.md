@@ -109,16 +109,7 @@ is not:
   `dsh-bridge/spikes/codex-thread-model-switch.mjs`). The provider continues in place on
   the same thread; there is no new-thread-plus-summary fallback. The full provider path
   inside a running DSH profile has not been exercised yet.
-- **Claude: live continuation still pending.** The streaming `setModel()` / `interrupt()`
-  path is verified against the Agent SDK's control protocol (protocol double and SDK
-  source, `@anthropic-ai/claude-agent-sdk` 0.3.263). A live spike
-  (`dsh-bridge/spikes/claude-streaming-model-switch.mjs`) showed that the SDK accepts
-  `setModel()` and that the next system init reports the new model. But the turn after the
-  switch failed: the model id `claude-sonnet-4-5` was rejected for the account in use. A
-  continued turn on a switched model has therefore not been observed live. Re-run the spike
-  with an account-valid model id (for example the `sonnet` alias via
-  `CLAUDE_MODEL_B=sonnet`) and confirm that turn 2 completes before the UI or docs claim
-  Claude in-place continuation.
+- **Claude: streaming core verified live; end-to-end provider install pending.** With the logged-in personal profile, `dsh-bridge/spikes/claude-streaming-model-switch.mjs` verified `setModel('claude-sonnet-5')` visible in the next `system/init` and turn result (`ALPHA` → `BETA`), `interrupt()` resolving with `{still_queued:[]}` without killing the Query, and recovery (`RECOVERED`) on the same session after the interrupted turn. End-to-end verification still requires installing `dsh-provider-claude-continuable` into a scratch DSH profile and restarting that instance.
 - **Elevated session lifetime.** The new providers hold a subprocess and a credentialed
   session open for the whole run, not just one turn. Those sessions can be elevated:
   Claude `bypassPermissions`, Codex `dangerously-bypass-approvals-and-sandbox` (sandbox

@@ -151,17 +151,13 @@ against a real service.
   sets the model switches the thread's model. A later turn that omits `model` keeps the new
   one. No `thread/settings/updated` notification is emitted; check the model with
   `thread/read`.
-- **Claude streaming `setModel()` / `interrupt()` (live, partial).** With
-  `@anthropic-ai/claude-agent-sdk` 0.3.263 (CLI 2.1.263), `setModel()` is accepted in
-  streaming-input mode and the next `system/init` reports the new model. The interrupt
-  receipt advertises `interrupt_receipt_v1`. The turn after the switch failed because the
-  model id `claude-sonnet-4-5` is not available to the account ("There's an issue with the
-  selected model ... may not exist or you may not have access"). Use an account-valid id and
-  re-run before relying on the continued turn.
-- **Claude live blocker resolved, retry pending.** The earlier "Not logged in" result
-  (spike run on 2026-12-30) no longer applies: the Claude CLI profile in use is logged in.
-  The retry with a different model alias is not yet recorded.
-- **Process lifetime.** A `Query` kept open in streaming mode stays alive across
-  `interrupt()` and `setModel()`. Neither call kills the subprocess. The DSH wrapper
-  terminates it only through the SDK's `kill()` path. Source-level evidence only; not yet
-  observed for a held-open live session.
+- **Claude streaming `setModel()` / `interrupt()` (live verified).** Re-run with
+  `CLAUDE_CONFIG_DIR=~/.claude-profiles/personal`, `CLAUDE_MODEL_A=claude-haiku-5-5`,
+  `CLAUDE_MODEL_B=claude-sonnet-5`: turn 1 `ALPHA` on haiku, `setModel()` accepted and
+  next `system/init` reported `claude-sonnet-5`, turn 2 `BETA` on sonnet; `interrupt()`
+  resolved with `{still_queued:[]}` while the Query survived; turn 3 after interruption
+  returned `RECOVERED`. Verdict: setModelSwitched=true, processSurvivedInterrupt=true,
+  subsequentMessageWorked=true. (`claude-sonnet-4-5` was rejected by this account; use
+  account-valid ids like `claude-sonnet-5`.)
+- **Process lifetime.** A live held-open `Query` stayed alive across `interrupt()` and
+  `setModel()`; the DSH wrapper terminates it only through the SDK's `kill()` path.
