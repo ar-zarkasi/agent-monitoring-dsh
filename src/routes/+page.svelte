@@ -2,11 +2,14 @@
   import { onMount } from 'svelte';
   import type { Settings, Snapshot, WizardState, Status } from '$lib/types';
   import { browserDemo, getSettings, getSnapshot, getWizardState, toggleDemo } from '$lib/api';
+  import type { ControlStatus } from '$lib/types';
+  import { getControlStatus } from '$lib/control-api';
   import { t, lang } from '$lib/i18n';
   import Graph from '$lib/components/Graph.svelte';
   import WorkingList from '$lib/components/WorkingList.svelte';
   import NodeDetail from '$lib/components/NodeDetail.svelte';
   import SettingsModal from '$lib/components/SettingsModal.svelte';
+  import DefinitionsPanel from '$lib/components/DefinitionsPanel.svelte';
   import Wizard from '$lib/components/Wizard.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import '$lib/theme.css';
@@ -14,6 +17,7 @@
   let settings = $state<Settings | null>(null), snapshot = $state<Snapshot | null>(null), wizardState = $state<WizardState | null>(null);
   let selectedNodeId = $state('lead'), now = $state(Date.now()), error = $state(''), setupError = $state('');
   let showSettings = $state(false), showWizard = $state(false), refreshing = $state(false), systemDark = $state(true);
+  let control = $state<ControlStatus | null>(null), showDefinitions = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let mounted = false, requestVersion = 0, initializing = false;
   let visible = $derived.by(() => {
@@ -72,7 +76,18 @@
     if (wizardState) wizardState = { ...wizardState, hasCompletedWizard: true };
     void poll();
   }
-  function demoToggle() { toggleDemo(); void poll(); }
+  function demoToggle() { toggleDemo(); void poll(); void loadControl(); }
+  /* The control plane answers rarely (spec §12.3): poll it once instead of on
+     every snapshot tick, and re-read it when a control surface is opened. */
+  async function loadControl() {
+    try { control = await getControlStatus(); }
+    catch (cause) { control = { available: false, reason: String(cause) }; }
+  }
+  function openDefinitions() {
+    showSettings = false;
+    showDefinitions = true;
+    void loadControl();
+  }
   onMount(() => {
     mounted = true;
     document.documentElement.lang = lang;
@@ -80,7 +95,7 @@
     systemDark = media.matches;
     const change = () => { systemDark = media.matches; };
     media.addEventListener('change', change);
-    void poll(); void initialize();
+    void poll(); void initialize(); void loadControl();
     const ticker = setInterval(() => { now = Date.now(); }, 1000);
     return () => { mounted = false; requestVersion++; clearTimeout(timer); clearInterval(ticker); media.removeEventListener('change', change); };
   });
@@ -114,14 +129,15 @@
           <WorkingList snapshot={visible} {now} selected={selectedNode?.id ?? ''} select={(id) => selectedNodeId = id}/>
           <div class="workspace-footer"><span>{t.localFooter}</span>{#if browserDemo}<button class="text-button" onclick={demoToggle}>{t.demo}<Icon name="refresh" size={12}/></button>{/if}</div>
         </div>
-        {#if selectedNode}{#key selectedNode.id}<NodeDetail node={selectedNode} {now}/>{/key}{/if}
+        {#if selectedNode}{#key selectedNode.id}<NodeDetail node={selectedNode} {now} {control}/>{/key}{/if}
       </div>
     {:else}
       <div class="skeleton-layout" aria-busy="true" aria-label={t.loading}><div class="card skeleton"><div></div><div></div><div></div></div><div class="card skeleton inspector-skeleton"><div></div><div></div><div></div></div></div>
     {/if}
   </main>
 </div>
-{#if showSettings && settings}<SettingsModal {settings} nodes={snapshot?.nodes ?? []} onclose={() => showSettings = false} onsaved={saved} onwizard={openWizard}/>{/if}
+{#if showSettings && settings}<SettingsModal {settings} nodes={snapshot?.nodes ?? []} {control} onclose={() => showSettings = false} onsaved={saved} onwizard={openWizard} ondefinitions={openDefinitions}/>{/if}
+{#if showDefinitions}<DefinitionsPanel onclose={() => showDefinitions = false}/>{/if}
 {#if showWizard && wizardState}<Wizard initial={wizardState} oncomplete={completed} onclose={wizardState.hasCompletedWizard ? () => showWizard = false : undefined}/>{/if}
 <style>
   .app-shell {height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
