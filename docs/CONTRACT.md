@@ -356,3 +356,90 @@ interface Snapshot {
   status and file path, re-run wizard button.
 - UI language: follow `navigator.language` (Indonesian if `id*`, otherwise English), at
   minimum English; both strings for major labels recommended.
+
+## 6. Control channel protocol
+
+Source of truth: control-plane spec §8 (`2026-12-30-agent-monitoring-control-plane/references/spec.md`,
+kept outside this repo). The bridge side lives in `dsh-bridge/control/socket-server.js` and
+`actions.js`. Where this section and the spec differ, §6.1 documents what is implemented.
+
+Transport: a Unix domain socket (macOS-only target, matches the existing Tauri 2/macOS
+scope) at `$(stateDir)/control.sock`, where `stateDir` is the same directory
+`bridge-state.json` already uses (`~/.dsh/agent-monitor`, overridable with
+`DSH_AGENT_MONITOR_STATE_DIR`). One connection per request; newline-delimited JSON,
+UTF-8:
+
+```jsonc
+// request  (one line)
+{"id":"<client-generated uuid>","token":"<64 hex chars>","action":"selectChildModel","params":{...}}
+// response (one line, same id)
+{"id":"<same uuid>","ok":true,"result":{...}}
+{"id":"<same uuid>","ok":false,"error":{"code":"MODEL_ROUTE_NOT_ALLOWED","message":"..."}}
+```
+
+- Token: 32 random bytes, hex-encoded, written atomically to `control-token` (mode
+  0600) on every bridge `apply()` (i.e., rotates on DSH restart/plugin reload). The
+  Rust client re-reads this file on every call — it never caches the token across a DSH
+  restart.
+- The socket file itself is created 0600 (owner-only) as defense in depth; the token is
+  the primary control, because socket permissions alone do not stop another process
+  running as the same user — nothing on this machine is defended against that, by
+  design (same trust boundary the existing bridge-state file already accepts).
+- Comparison is constant-time (`crypto.timingSafeEqual` sized to the expected token
+  length first). A missing/garbled token file means the control plane is unavailable
+  (read-only mode), not an exception.
+- Every request that reaches the audit step is appended to `control-audit.log` as one
+  JSON line with exactly `{at, action, ok, errorCode?}`. `action` is written only when it
+  is a name in the closed action table; any other string (including unauthenticated input)
+  is written as `null`. Params, the token, prompts, model API keys, and file contents are
+  never logged.
+- Stale files: at startup the bridge unlinks any existing `control.sock` (a crashed
+  previous process, or a regular file) before listening, and rewrites `control-token`.
+- Takeover: if a newer bridge instance has replaced `control.sock`, the older instance's
+  `close()` leaves the path alone (it checks the socket inode first). Closing a listener
+  unlinks its path, so the older instance does not call `close()` on the listener in that
+  case; its listening fd remains until process exit.
+
+### 6.1 Action set (Fase 1, as implemented)
+
+| action | params | result | DSH call |
+|---|---|---|---|
+| `ping` | — | `{dshVersion, pid}` | — |
+| `listDefinitions` | — | `Definition[]` (spec §9.1) | `tools.getAll()` + `pluginManager.listPlugins()/listBundles()` |
+| `addDefinition` | `AddDefinitionInput` (spec §9.2 / §9.2b) | `ChangeResult` | `pluginManager.installBundle(dir, {enabled:true})` |
+| `removeDefinition` | `{bundleName}` | `ChangeResult` | `pluginManager.removeBundle(name)` (app-generated bundles only) |
+| `setDefinitionEnabled` | `{entryId \| bundleName, enabled}` | `ChangeResult` | `setPluginEnabled(entryId, enabled)` / `setBundleEnabled(bundleName, enabled)` |
+| `setDefinitionDefaultModel` | `{targetId, provider, model, reasoningEffort?}` | `ChangeResult` | always an override bundle, spec §9.3 |
+| `selectChildModel` | `{childSessionId, provider, model, reasoningEffort?}` | `{selected: ModelSelection}` | `ctx.subagents.selectModel(childSessionId, selection, {kind:'user'}, signal)` |
+| `interruptChild` | `{childSessionId}` | `{accepted:true}` | `ctx.subagents.interrupt(childSessionId, {kind:'user'})` |
+
+Deviation from spec §8.1: `listModelRoutes` is **not implemented** in Fase 1. No
+handler, no caller in `src/` or `src-tauri/`. Adding it later is an additive row here
+and in `actions.js`.
+
+Error codes returned by the bridge, as emitted in `dsh-bridge/control/*.js`:
+`INVALID_REQUEST`, `UNAUTHORIZED`, `UNKNOWN_ACTION`, `INTERNAL` (socket layer);
+`INVALID_INPUT`, `INVALID_KIND`, `INVALID_TOOL_NAME`, `DUPLICATE_SLUG`,
+`DUPLICATE_TOOL_NAME`, `NOT_REMOVABLE`, `TARGET_NOT_FOUND`,
+`PLUGIN_MANAGER_UNAVAILABLE`, `CONTROL_UNAVAILABLE`, `UNKNOWN` (definition and
+subagent handlers); and the `ctx.subagents` codes mapped unchanged when they occur:
+`CONTINUATION_UNAVAILABLE`, `PERSISTENCE_UNCONFIRMED`, `NOT_RESUMABLE`, `UNAUTHORIZED`,
+`MODEL_ROUTE_NOT_ALLOWED`, `MODEL_UNAVAILABLE`, `LLM_PROVIDER_NOT_FOUND`.
+
+### 6.2 Action set (Fase 2, additive, not implemented)
+
+| action | params | result | notes |
+|---|---|---|---|
+| `listExternalContinuable` | — | list of live runs on the two new providers | spec §10 |
+| `externalModelSwitch` | `{runId, provider, model, graceMs?}` | `{outcome: 'switched'\|'hard-stopped'\|'failed', detail}` | spec §10.4 |
+
+### 6.3 Client behavior (Rust `control_client.rs`)
+
+- Socket missing, token missing/unreadable, or connect failure: control plane
+  unavailable; the UI falls back to read-only.
+- The client never retries and reads the token on every call. Callers pass the timeout
+  and decide whether an action is safe to retry (spec §12.3: at most one retry per user
+  action).
+- `UNAUTHORIZED`: surfaced as "control plane rejected the request."
+- No response after a request was sent: the outcome is **unknown**. The UI re-fetches
+  `listDefinitions` / the snapshot instead of assuming success or failure.

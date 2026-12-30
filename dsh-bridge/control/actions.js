@@ -154,6 +154,12 @@ const handlers = new Map([
   ['setDefinitionDefaultModel', setDefinitionDefaultModel],
 ]);
 
+// Audit log records only names from this closed table, so unauthenticated callers
+// cannot write arbitrary strings into control-audit.log.
+export function isKnownAction(name) {
+  return typeof name === 'string' && handlers.has(name);
+}
+
 export async function dispatchAction(ctx, name, params) {
   const handler = typeof name === 'string' ? handlers.get(name) : undefined;
   if (!handler) {
