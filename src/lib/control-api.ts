@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection
+  AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection, SwitchOutcome
 } from './types';
 import { browserDemo } from './api';
 import * as demo from './demo';
@@ -40,6 +40,25 @@ export const selectChildModel = async (
 
 export const interruptChild = async (childSessionId: string) =>
   browserDemo ? demo.interruptChild(childSessionId) : invoke<void>('interrupt_child', { childSessionId });
+
+/* Fase 2 external model switch (spec §10.4). `listExternalContinuable` returns
+   the ids of the live runs owned by the two continuable external providers;
+   only those runs are switchable, which is what distinguishes them from the
+   one-shot `claude`/`codex` lanes (their lane `kind` stays the same). */
+
+export const listExternalContinuable = async () =>
+  browserDemo ? demo.listExternalContinuable() : invoke<string[]>('list_external_continuable');
+
+export const switchExternalModel = async (
+  runId: string, provider: string, model: string, graceMs?: number
+) => {
+  if (browserDemo) return demo.switchExternalModel(runId, provider, model, graceMs);
+  /* `grace_ms` is an `Option<u64>` on the Rust side and must stay absent (not
+     null) when unset, so the bridge applies its own default grace. */
+  const args: Record<string, unknown> = { runId, provider, model };
+  if (graceMs !== undefined) args.graceMs = graceMs;
+  return invoke<SwitchOutcome>('switch_external_model', args);
+};
 
 /* Error surface helpers. The control commands reject with a `CODE: message`
    string (spec §12.2); the UI must show that string verbatim, so the only

@@ -49,6 +49,10 @@ export const t = {
   installTitle:text('Set up the DSH bridge','Siapkan penghubung DSH'),
   kinds:{lead:text('Lead','Utama'),claude:'Claude',codex:'Codex',specialist:text('Specialist','Spesialis'),fork:'Fork',generic:text('Generic','Umum')},
   outcomes:{running:text('Running','Berjalan'),completed:text('Completed','Selesai'),error:text('Error','Galat'),refusal:text('Refused','Ditolak'),aborted:text('Aborted','Dibatalkan'),'max-tokens':text('Token limit','Batas token')},
+  switchModel:text('Switch model (graceful)','Ganti model (halus)'),
+  switchGrace:text('The run stays open. The current turn is allowed to reach its boundary before the new model takes over; a turn that does not finish is stopped and its cost is reported.',
+    'Proses tetap terbuka. Giliran saat ini diizinkan mencapai batasnya sebelum model baru digunakan; giliran yang tidak selesai dihentikan dan biayanya dilaporkan.'),
+  switchRunning:text('Switching...','Mengganti...'),
   demo:text('Demo: toggle DSH','Demo: ubah status DSH')
 };
 export function duration(ms:number|null) {

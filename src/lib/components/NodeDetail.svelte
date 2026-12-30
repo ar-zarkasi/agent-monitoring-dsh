@@ -1,16 +1,35 @@
 <script lang="ts">
-  import type { ControlStatus, Node, Run } from '../types';
+  import type { ControlStatus, Node, Run, SwitchOutcome } from '../types';
   import { t, date, duration, model } from '../i18n';
   import Icon from './Icon.svelte';
   import ModelPicker from './ModelPicker.svelte';
-  let { node, now, control = null }: { node: Node; now: number; control?: ControlStatus | null } = $props();
+  let {
+    node, now, control = null, continuable = [], onrefresh
+  }: {
+    node: Node; now: number; control?: ControlStatus | null;
+    /* Live run ids owned by the two continuable external providers (spec
+       §10.4). Only those runs can be switched; the one-shot `claude`/`codex`
+       lanes keep the ordinary lane kind. */
+    continuable?: string[];
+    onrefresh?: () => void;
+  } = $props();
   const value = (v: string | number | null | undefined) => v == null || v === '' ? '—' : String(v);
   const elapsed = (started: number | null, ms: number | null, active: boolean) => duration(active && started != null ? now - started : ms);
   let history = $derived(node.recentRuns.filter(run => run.outcome !== 'running'));
+  let continuableIds = $derived(new Set(continuable));
   /* Model switching is only offered when the control plane answers (spec §12.3);
      otherwise the action stays visible but disabled, with the reason. */
   let controlAvailable = $derived(control?.available === true);
-  let picker = $state<{ childSessionId: string; label: string; model: { provider: string; model: string; reasoningEffort?: string } | null } | null>(null);
+  let picker = $state<{ childSessionId: string; runId: string | null; label: string; model: { provider: string; model: string; reasoningEffort?: string } | null } | null>(null);
+  /* The switch outcome is kept per run and shown verbatim next to the run it
+     belongs to (spec §10.4/§10.5): a graceful stop is not the same thing as a
+     clean switch, and the difference must stay visible. */
+  let outcomes = $state<Record<string, SwitchOutcome>>({});
+  function switched(runId: string, outcome?: SwitchOutcome) {
+    if (!outcome) return;
+    outcomes = { ...outcomes, [runId]: outcome };
+    onrefresh?.();
+  }
 </script>
 {#snippet field(label: string, val: string | number | null | undefined, mono = false)}
   <div><dt>{label}</dt><dd class={{ mono }}>{value(val)}</dd></div>
@@ -19,9 +38,19 @@
   <article class="record">
     <div class="record-title row"><h4>{run.taskTitle || '—'}</h4><span class="outcome {run.outcome ?? ''}">{run.outcome ? t.outcomes[run.outcome] : '—'}</span></div>
             <p class="model mono">{model(run.model)}</p>
-            {#if active && controlAvailable}
+            {#if active && controlAvailable && continuableIds.has(run.runId)}
               <div class="control-actions">
-                <button type="button" onclick={() => picker = { childSessionId: run.sessionId, label: run.taskTitle || run.runId, model: run.model }}>Change model</button>
+                <button type="button" onclick={() => picker = { childSessionId: run.sessionId, runId: run.runId, label: run.taskTitle || run.runId, model: run.model }}>{t.switchModel}</button>
+              </div>
+              {#if outcomes[run.runId]}
+                <div class="switch-outcome" role="status">
+                  <span class="mono outcome-name">{outcomes[run.runId].outcome}</span>
+                  {#if outcomes[run.runId].detail}<span class="outcome-detail">{outcomes[run.runId].detail}</span>{/if}
+                </div>
+              {/if}
+            {:else if active && controlAvailable}
+              <div class="control-actions">
+                <button type="button" onclick={() => picker = { childSessionId: run.sessionId, runId: null, label: run.taskTitle || run.runId, model: run.model }}>Change model</button>
               </div>
             {/if}
             <dl>
@@ -59,7 +88,7 @@
             <p class="model mono">{model(session.model)}</p>
             {#if session.status === 'running' && controlAvailable}
               <div class="control-actions">
-                <button type="button" onclick={() => picker = { childSessionId: session.id, label: session.title || session.id, model: session.model }}>Change model</button>
+                <button type="button" onclick={() => picker = { childSessionId: session.id, runId: null, label: session.title || session.id, model: session.model }}>Change model</button>
               </div>
             {/if}
             <dl>
@@ -115,7 +144,7 @@
   </div>
 </aside>
 {#if picker}
-  <ModelPicker childSessionId={picker.childSessionId} label={picker.label} currentModel={picker.model} onclose={() => picker = null}/>
+  <ModelPicker childSessionId={picker.childSessionId} runId={picker.runId} label={picker.label} currentModel={picker.model} onclose={() => picker = null} onchanged={(outcome) => switched(picker!.runId ?? '', outcome)}/>
 {/if}
 <style>
   .detail {animation:inspector-enter var(--motion-panel) var(--ease-enter) both;min-width:0;align-self:start;position:sticky;top:0;max-height:calc(100dvh - 162px);overflow:auto;scrollbar-width:thin}
@@ -126,6 +155,9 @@
   .outcome {font-size:9px;border:1px solid var(--edge);border-radius:var(--radius-sm);padding:3px 5px;white-space:nowrap;color:var(--secondary)}.outcome.running,.outcome.completed {color:var(--teal);border-color:color-mix(in srgb,var(--teal) 25%,transparent)}.outcome.error,.outcome.refusal {color:var(--red)}
   .empty-section {font-size:11px;color:var(--muted);margin:12px 0 0}.last-error {background:var(--error-soft)}.last-error h3 {color:var(--red);font-size:12px}.last-error p,.error-text {font-size:12px;line-height:1.7;overflow-wrap:anywhere;color:var(--red)}.detail-foot {padding:var(--space-4) var(--space-5);color:var(--muted);font-size:10px}
   .control-actions {margin-top:10px}.control-actions button {font-size:10px;padding:5px 9px}
+  .switch-outcome {margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+  .switch-outcome .outcome-name {font-size:10px;color:var(--ink);background:var(--raised);border-radius:var(--radius-sm);padding:2px 6px}
+  .switch-outcome .outcome-detail {font-size:10px;line-height:1.6;color:var(--secondary);overflow-wrap:anywhere}
   .control-note {margin:0;padding:0 var(--space-5) var(--space-5);font-size:10px;line-height:1.7;color:var(--muted);overflow-wrap:anywhere}
   @keyframes inspector-enter {from {opacity:0;transform:translateY(6px)}to {opacity:1;transform:translateY(0)}}
   @media(max-width:1100px){.detail {position:static;max-height:none}}

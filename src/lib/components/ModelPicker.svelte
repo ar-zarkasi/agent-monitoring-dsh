@@ -1,17 +1,26 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorCode, errorMessage, interruptChild, selectChildModel } from '../control-api';
+  import type { SwitchOutcome } from '../types';
+  import {
+    errorCode, errorMessage, interruptChild, selectChildModel, switchExternalModel
+  } from '../control-api';
+  import { t } from '../i18n';
   import Modal from './Modal.svelte';
 
   let {
-    childSessionId, label = '', currentModel = null, onclose, onchanged
+    childSessionId, runId = null, label = '', currentModel = null, onclose, onchanged
   }: {
     childSessionId: string;
+    /* When set, the picker drives an external continuable run's graceful model
+       switch (spec §10.4) instead of a DSH-native child's model selection. */
+    runId?: string | null;
     label?: string;
     currentModel?: { provider: string; model: string; reasoningEffort?: string } | null;
     onclose?: () => void;
-    onchanged?: () => void;
+    onchanged?: (outcome?: SwitchOutcome) => void;
   } = $props();
+
+  const external = $derived(runId !== null);
 
   /* The error surface is not generic (spec §12.2): each `SubagentErrorCode`
      carries its own treatment, because the code is what tells the user what
@@ -21,7 +30,10 @@
     PERSISTENCE_UNCONFIRMED: 'Unconfirmed — reload before retrying.',
     NOT_RESUMABLE: 'This child can’t be resumed for a model change.',
     UNAUTHORIZED: 'This session no longer exists.',
-    MODEL_ROUTE_NOT_ALLOWED: 'This model isn’t in the allowed list.'
+    MODEL_ROUTE_NOT_ALLOWED: 'This model isn’t in the allowed list.',
+    TARGET_NOT_FOUND: 'This run is no longer live, so its model can’t be switched.',
+    RUN_NOT_FOUND: 'This run is no longer live, so its model can’t be switched.',
+    CONTROL_UNAVAILABLE: 'The external run’s control service is unavailable.'
   };
 
   let provider = $state('');
@@ -35,6 +47,7 @@
   let interrupting = $state(false);
   let interruptError = $state('');
   let done = $state('');
+  let outcome = $state<SwitchOutcome | null>(null);
 
   onMount(() => {
     provider = currentModel?.provider ?? '';
@@ -44,11 +57,20 @@
 
   async function apply() {
     if (!provider.trim()) { error = 'Provider is required.'; code = ''; rawError = ''; return; }
-    busy = true; error = ''; code = ''; rawError = ''; done = '';
+    busy = true; error = ''; code = ''; rawError = ''; done = ''; outcome = null;
     try {
-      const selected = await selectChildModel(childSessionId, provider.trim(), model.trim(), effort.trim() || undefined);
-      done = `Model set to ${selected.provider}${selected.model ? `/${selected.model}` : ''}.`;
-      onchanged?.();
+      if (external) {
+        /* The provider's own terminal outcome is shown verbatim: `switched`,
+           `hard-stopped` and `failed` each carry a different truth, and the
+           hard-stop note names a real cost. */
+        const result = await switchExternalModel(runId!, provider.trim(), model.trim());
+        outcome = result;
+        onchanged?.(result);
+      } else {
+        const selected = await selectChildModel(childSessionId, provider.trim(), model.trim(), effort.trim() || undefined);
+        done = `Model set to ${selected.provider}${selected.model ? `/${selected.model}` : ''}.`;
+        onchanged?.();
+      }
     } catch (cause) {
       code = errorCode(cause);
       rawError = errorMessage(cause);
@@ -74,20 +96,21 @@
   }
 </script>
 
-<Modal title="Change model" eyebrow="SUBAGENT" {onclose} busy={busy || interrupting}>
+<Modal title={external ? t.switchModel : 'Change model'} eyebrow={external ? 'EXTERNAL' : 'SUBAGENT'} {onclose} busy={busy || interrupting}>
   <div class="modal-body">
     <p class="target">
       {#if label}<b>{label}</b>{/if}
-      <span class="mono">{childSessionId}</span>
+      <span class="mono">{external ? runId : childSessionId}</span>
     </p>
     {#if currentModel}
       <p class="helper">Currently running on <span class="mono">{currentModel.provider}{currentModel.model ? `/${currentModel.model}` : ''}</span></p>
     {/if}
+    {#if external}<p class="helper">{t.switchGrace}</p>{/if}
 
     <div class="fields">
       <label for="picker-provider">Provider<input id="picker-provider" type="text" bind:value={provider} placeholder="anthropic"/></label>
       <label for="picker-model">Model<input id="picker-model" type="text" bind:value={model} placeholder="model id"/></label>
-      <label for="picker-effort">Reasoning effort<input id="picker-effort" type="text" bind:value={effort} placeholder="optional"/></label>
+      {#if !external}<label for="picker-effort">Reasoning effort<input id="picker-effort" type="text" bind:value={effort} placeholder="optional"/></label>{/if}
     </div>
 
     {#if error}
@@ -102,14 +125,22 @@
       {/if}
     {/if}
     {#if done}<p class="notice" role="status">{done}</p>{/if}
+    {#if outcome}
+      <div class="outcome-box" role="status" aria-live="polite">
+        <p class="outcome-line"><b class="mono">{outcome.outcome}</b></p>
+        {#if outcome.detail}<p class="outcome-detail">{outcome.detail}</p>{/if}
+      </div>
+    {/if}
 
     <div class="row actions">
-      <button class="primary" type="button" onclick={apply} disabled={busy || interrupting}>{busy ? 'Applying…' : 'Apply model'}</button>
-      {#if confirmInterrupt}
-        <button class="danger" type="button" onclick={interrupt} disabled={interrupting}>{interrupting ? 'Interrupting…' : 'Confirm interrupt'}</button>
-        <button type="button" onclick={() => confirmInterrupt = false} disabled={interrupting}>Keep running</button>
-      {:else}
-        <button class="danger-outline" type="button" onclick={() => confirmInterrupt = true} disabled={busy || interrupting}>Interrupt</button>
+      <button class="primary" type="button" onclick={apply} disabled={busy || interrupting}>{busy ? (external ? t.switchRunning : 'Applying...') : (external ? t.switchModel : 'Apply model')}</button>
+      {#if !external}
+        {#if confirmInterrupt}
+          <button class="danger" type="button" onclick={interrupt} disabled={interrupting}>{interrupting ? 'Interrupting...' : 'Confirm interrupt'}</button>
+          <button type="button" onclick={() => confirmInterrupt = false} disabled={interrupting}>Keep running</button>
+        {:else}
+          <button class="danger-outline" type="button" onclick={() => confirmInterrupt = true} disabled={busy || interrupting}>Interrupt</button>
+        {/if}
       {/if}
     </div>
     {#if confirmInterrupt}<p class="helper">Interrupting aborts the child’s current turn. It cannot be resumed afterwards.</p>{/if}
@@ -133,4 +164,7 @@
   .row-error b {font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
   .raw-error {margin:8px 0 0;font-size:10px;color:var(--muted);overflow-wrap:anywhere}
   .notice {margin:16px 0 0;font-size:11px;color:var(--teal)}
+  .outcome-box {margin:16px 0 0;padding:11px 12px;background:var(--raised);border-radius:var(--radius-sm)}
+  .outcome-line {margin:0;font-size:11px;color:var(--ink)}.outcome-line b {font-weight:600}
+  .outcome-detail {margin:6px 0 0;font-size:11px;line-height:1.7;color:var(--secondary);overflow-wrap:anywhere}
 </style>

@@ -1,6 +1,6 @@
 import type {
   ActiveItem, AddDefinitionInput, ChangeResult, ControlStatus, Definition, Kind, ModelSelection,
-  Node, Run, Settings, Snapshot, WizardState
+  Node, Run, Settings, Snapshot, SwitchOutcome, WizardState
 } from './types';
 
 const epoch = Date.now();
@@ -170,4 +170,36 @@ export function interruptChild(childSessionId: string): void {
   if (childSessionId === 'session-bca674a2-22ac') {
     throw new Error('NOT_RESUMABLE: this child cannot be resumed');
   }
+}
+
+/* Fase 2 external switch fixtures (spec §10.4). The browser demo has no DSH
+   bridge, so the continuable-run list is a fixture and the switch answers
+   with the same terminal outcomes the real providers return — including the
+   honest `hard-stopped` detail, which the UI must show verbatim. */
+
+const continuableRunIds = ['run_3541b2ac'];
+
+export function listExternalContinuable(): string[] {
+  return online ? [...continuableRunIds] : [];
+}
+
+export function switchExternalModel(
+  runId: string, provider: string, model: string, graceMs?: number
+): SwitchOutcome {
+  if (!continuableRunIds.includes(runId)) {
+    throw new Error(`TARGET_NOT_FOUND: no continuable run: ${runId}`);
+  }
+  if (!model.trim()) {
+    return { outcome: 'failed', detail: 'selection.model must be a non-empty string' };
+  }
+  /* A Codex turn that does not reach its boundary is hard-stopped; the demo
+     reproduces that path so the honest cost note is visible without a live
+     provider. */
+  if (provider === 'openai') {
+    return {
+      outcome: 'hard-stopped',
+      detail: 'turn aborted before boundary; in-flight tool effects may be incomplete'
+    };
+  }
+  return { outcome: 'switched', detail: null };
 }
