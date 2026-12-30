@@ -33,6 +33,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "resources": {
+      "../dsh-bridge/package.json": "dsh-plugins/dsh-bridge/package.json",
+      "../dsh-bridge/index.js": "dsh-plugins/dsh-bridge/index.js",
+      "../dsh-bridge/cordis.patch.yml": "dsh-plugins/dsh-bridge/cordis.patch.yml",
+      "../dsh-bridge/control/*.js": "dsh-plugins/dsh-bridge/control/",
+      "../dsh-provider-claude-continuable/package.json": "dsh-plugins/dsh-provider-claude-continuable/package.json",
+      "../dsh-provider-claude-continuable/index.js": "dsh-plugins/dsh-provider-claude-continuable/index.js",
+      "../dsh-provider-claude-continuable/cordis.patch.yml": "dsh-plugins/dsh-provider-claude-continuable/cordis.patch.yml",
+      "../dsh-provider-codex-continuable/package.json": "dsh-plugins/dsh-provider-codex-continuable/package.json",
+      "../dsh-provider-codex-continuable/index.js": "dsh-plugins/dsh-provider-codex-continuable/index.js",
+      "../dsh-provider-codex-continuable/cordis.patch.yml": "dsh-plugins/dsh-provider-codex-continuable/cordis.patch.yml"
+    }
   }
 }
