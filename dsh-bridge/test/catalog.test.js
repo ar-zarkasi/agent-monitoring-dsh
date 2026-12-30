@@ -168,4 +168,15 @@ describe('lane catalog', () => {
     // codex is discovered from tools already; the event keeps a single lane.
     expect(state.lanes.filter((l) => l.id === 'codex')).toHaveLength(1);
   });
+
+  test('provider-removed removes a dynamic lane with no active runs', async () => {
+    fake.ctx.emit('subagent/provider-added', { name: 'claude-delta' });
+    await flushDebounce();
+    let state = JSON.parse(fs.readFileSync(path.join(stateDir, 'bridge-state.json'), 'utf8'));
+    expect(state.lanes.find((l) => l.id === 'claude-delta')).toBeDefined();
+    fake.ctx.emit('subagent/provider-removed', { name: 'claude-delta' });
+    await flushDebounce();
+    state = JSON.parse(fs.readFileSync(path.join(stateDir, 'bridge-state.json'), 'utf8'));
+    expect(state.lanes.find((l) => l.id === 'claude-delta')).toBeUndefined();
+  });
 });

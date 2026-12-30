@@ -363,12 +363,6 @@ pub(crate) fn register_with_dsh_with_runner(
         )?;
     }
 
-    let bundle_names: Vec<String> = staged
-        .iter()
-        .map(|(_, package_name)| package_name.clone())
-        .collect();
-    ensure_profile_bundles(profile_dir, &bundle_names)?;
-
     for bundle_dir in BUNDLED_PLUGINS
         .iter()
         .filter(|bundle| bundle.starts_with("dsh-provider-"))
@@ -397,6 +391,14 @@ pub(crate) fn register_with_dsh_with_runner(
             &format!("pnpm install for {bundle_dir}"),
         )?;
     }
+
+    // Select bundles only after provider dependencies are present so the
+    // profile's HMR recomposition can import them on the first load.
+    let bundle_names: Vec<String> = staged
+        .iter()
+        .map(|(_, package_name)| package_name.clone())
+        .collect();
+    ensure_profile_bundles(profile_dir, &bundle_names)?;
 
     Ok(())
 }
@@ -1291,7 +1293,9 @@ mod tests {
                 .join("package.json")
                 .is_file()
         );
-        assert_eq!(profile_bundles(&profile_dir).len(), 4);
+        // Provider dependencies failed, so the bundle selection must not have
+        // been enabled yet; the profile keeps its original bundle list.
+        assert_eq!(profile_bundles(&profile_dir).len(), 1);
     }
 
     #[test]

@@ -164,11 +164,27 @@ export function apply(ctx, config = {}) {
     try {
       const tools = ctx.tools?.getAll?.() ?? [];
       if (!Array.isArray(tools)) return;
+      const seenLaneIds = new Set();
       for (const tool of tools) {
         const name = tool?.name;
         const laneId = computeLaneIdFromToolName(name);
         if (!laneId) continue;
+        seenLaneIds.add(laneId);
         ensureLane(laneId, name, null);
+      }
+      // Drop lanes whose definition/provider row was removed. Keep built-ins
+      // and lanes with an active run, ignore transient empty catalogs, and let
+      // a provider-only lane (provider added before its tool registered)
+      // survive a short grace period before pruning.
+      if (tools.length > 0) {
+        const now = Date.now();
+        for (const lane of [...lanesMap.values()]) {
+          if (BUILTIN_LANE_INFO.has(lane.id) || lane.activeRuns.size > 0) continue;
+          if (seenLaneIds.has(lane.id)) { lane._missingSince = null; continue; }
+          if (lane.tool) { lanesMap.delete(lane.id); continue; }
+          if (lane._missingSince == null) { lane._missingSince = now; continue; }
+          if (now - lane._missingSince >= 5000) lanesMap.delete(lane.id);
+        }
       }
     } catch (err) {
       safeLog('failed to read tool catalog', err);
@@ -618,8 +634,18 @@ export function apply(ctx, config = {}) {
     scheduleDebouncedWrite();
   }
 
-  function handleProviderRemoved() {
+  function handleProviderRemoved(provider) {
+    const name = typeof provider === 'string' ? provider : provider?.name;
     refreshCatalogFromTools();
+    if (
+      typeof name === 'string' &&
+      name.length > 0 &&
+      name !== SPAWN_PROVIDER &&
+      !BUILTIN_LANE_INFO.has(name)
+    ) {
+      const lane = lanesMap.get(name);
+      if (lane && lane.activeRuns.size === 0) lanesMap.delete(name);
+    }
     scheduleDebouncedWrite();
   }
 
@@ -752,6 +778,7 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => {
     const timer = setInterval(() => {
       sweepTaskTitleQueue();
+      refreshCatalogFromTools();
       writeStateFile();
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(timer);
