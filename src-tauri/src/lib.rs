@@ -45,6 +45,7 @@ const DEFINITION_MUTATION_TIMEOUT: Duration = Duration::from_secs(30);
 /// boundary, then may hard-interrupt; the bridge bounds the grace itself, so
 /// a generous fixed headroom over any sane grace keeps the command terminal.
 const SWITCH_EXTERNAL_MODEL_TIMEOUT: Duration = Duration::from_secs(60);
+const LIST_EXTERNAL_CONTINUABLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -409,6 +410,20 @@ fn switch_external_model(
     switch_external_model_impl(&client, &run_id, &provider, &model, grace_ms)
 }
 
+pub fn list_external_continuable_impl(client: &ControlClient) -> Result<Vec<String>, String> {
+    let result = client
+        .call("listExternalContinuable", json!({}), LIST_EXTERNAL_CONTINUABLE_TIMEOUT)
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<Vec<String>>(result)
+        .map_err(|err| format!("invalid listExternalContinuable response: {err}"))
+}
+
+#[tauri::command]
+fn list_external_continuable(state: State<AppState>) -> Result<Vec<String>, String> {
+    let client = current_control_client(&state);
+    list_external_continuable_impl(&client)
+}
+
 fn invalidate_cache(state: &State<AppState>) {
     let mut cache = state.cache.lock().unwrap();
     cache.computed_at = None;
@@ -544,6 +559,7 @@ pub fn run() {
             remove_subagent_definition,
             set_definition_enabled,
             switch_external_model,
+            list_external_continuable,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
