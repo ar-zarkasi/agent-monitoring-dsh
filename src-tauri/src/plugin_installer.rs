@@ -610,6 +610,7 @@ fn is_asar_path(path: &Path) -> bool {
 
 fn resolve_dsh_cli_bin(dsh_node: &Path) -> Result<PathBuf, String> {
     let candidates = [
+        dsh_node.join("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"),
         dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js"),
         dsh_node.join("lib/bin.js"),
     ];
@@ -997,14 +998,14 @@ mod tests {
         fs::create_dir_all(&dsh_node).unwrap();
         let resolved = resolve_dsh_cli_bin(&dsh_node).unwrap();
         assert!(is_asar_path(&resolved));
-        assert!(resolved.ends_with("node_modules/@deepseek-ai/dsh/lib/bin.js"));
+        assert!(resolved.ends_with("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"));
     }
 
     fn setup_dsh_tools(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
         let dsh_cli = root.join("DeepSeek Harness");
         fs::write(&dsh_cli, "#!/bin/sh\n").unwrap();
         let dsh_node = root.join("Resources").join("app.asar").join("dsh");
-        let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js");
+        let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js");
         fs::create_dir_all(cli_bin.parent().unwrap()).unwrap();
         fs::write(&cli_bin, "// cli\n").unwrap();
         let pnpm_bin =
@@ -1095,7 +1096,7 @@ mod tests {
 
         let calls = runner.calls();
         assert_eq!(calls.len(), 5);
-        let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js");
+        let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js");
         for (index, bundle) in BUNDLED_PLUGINS.iter().enumerate() {
             let call = &calls[index];
             assert_eq!(call.program, dsh_cli);

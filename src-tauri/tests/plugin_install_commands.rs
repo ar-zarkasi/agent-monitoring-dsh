@@ -92,7 +92,7 @@ fn setup_fake_dsh(root: &Path) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
     fs::set_permissions(&cli, permissions).unwrap();
 
     let dsh_node = app.join("Contents/Resources/app.asar/dsh");
-    let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js");
+    let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js");
     fs::create_dir_all(cli_bin.parent().unwrap()).unwrap();
     fs::write(&cli_bin, "// cli\n").unwrap();
 
@@ -226,7 +226,7 @@ fn plugin_install_installs_stages_registers_and_updates_profile_with_fake_cli() 
     let calls = fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = calls.lines().collect();
     assert_eq!(lines.len(), 5, "unexpected CLI calls:\n{calls}");
-    let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh/lib/bin.js");
+    let cli_bin = dsh_node.join("node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js");
     for (index, (dir, _)) in BUNDLES.iter().enumerate() {
         let expected = format!(
             "{}|plugin|--profile|desktop|add|link:{}|",

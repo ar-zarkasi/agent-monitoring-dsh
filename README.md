@@ -60,11 +60,6 @@ The install button:
   ships inside DSH, so the first install needs a network connection and about 540 MB of
   disk space.
 
-> **Known issue in the current v0.2.1 build:** with DSH Desktop `0.4.0-rc.2` the install
-> stops at the DSH CLI step with `profile "desktop" is managed exclusively by the Electron
-> application`. The plugins are copied but not registered, so the bridge stays offline.
-> External-only mode is not affected.
-
 If the wizard still shows the bridge as missing after a successful install, restart DSH
 Desktop so it loads the new bundles.
 
