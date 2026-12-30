@@ -3,29 +3,16 @@
 
 import { computeLaneIdFromToolName } from '../index.js';
 import { interruptChild, selectChildModel } from './child-model.js';
-
-function normalizeOwned(marker) {
-  if (!marker || typeof marker !== 'object') return 'foreign';
-  if (marker.ownedKind === 'definition' || marker.ownedKind === 'app-generated') {
-    return 'app-generated';
-  }
-  if (marker.ownedKind === 'override' || marker.ownedKind === 'app-override') {
-    return 'app-override';
-  }
-  return 'foreign';
-}
+import {
+  addDefinition,
+  isAppOwnedBundle,
+  removeDefinition,
+  setDefinitionEnabled,
+} from './definitions.js';
 
 function detectOwned(plugin, bundle) {
-  const markers = [
-    plugin?.agentMonitor,
-    plugin?.packageJson?.agentMonitor,
-    plugin?.manifest?.agentMonitor,
-    bundle?.agentMonitor,
-    bundle?.packageJson?.agentMonitor,
-    bundle?.manifest?.agentMonitor,
-  ];
-  for (const marker of markers) {
-    const owned = normalizeOwned(marker);
+  for (const candidate of [plugin, bundle]) {
+    const owned = isAppOwnedBundle(candidate);
     if (owned !== 'foreign') return owned;
   }
   return 'foreign';
@@ -160,6 +147,9 @@ const handlers = new Map([
   ['listDefinitions', handleListDefinitions],
   ['selectChildModel', selectChildModel],
   ['interruptChild', interruptChild],
+  ['addDefinition', addDefinition],
+  ['removeDefinition', removeDefinition],
+  ['setDefinitionEnabled', setDefinitionEnabled],
 ]);
 
 export async function dispatchAction(ctx, name, params) {
@@ -175,10 +165,11 @@ export async function dispatchAction(ctx, name, params) {
     const result = await handler(ctx, params);
     return { ok: true, result };
   } catch (err) {
-    if (err && err.expose === true && typeof err.code === 'string') {
-      return { ok: false, error: { code: err.code, message: err.message } };
-    }
     const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, error: { code: 'INTERNAL', message } };
+    const code =
+      err && typeof err === 'object' && typeof err.code === 'string' && err.code.length > 0
+        ? err.code
+        : 'INTERNAL';
+    return { ok: false, error: { code, message } };
   }
 }
