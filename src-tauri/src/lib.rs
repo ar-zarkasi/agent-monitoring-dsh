@@ -18,7 +18,9 @@ use serde_json::json;
 use tauri::{Manager, State};
 
 use control_client::ControlClient;
-use control_models::{AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection};
+use control_models::{
+    AddDefinitionInput, ChangeResult, ControlStatus, Definition, ModelSelection, SwitchOutcome,
+};
 use models::{Settings, Snapshot, WizardState};
 
 /// Snapshot results are cheap to recompute but `ps` + transcript scanning
@@ -39,6 +41,10 @@ const SET_DEFINITION_DEFAULT_MODEL_TIMEOUT: Duration = Duration::from_secs(30);
 /// through the bridge's `apply()` file lock plus `installBundle`/`removeBundle`
 /// (which may run pnpm), so the same generous headroom applies.
 const DEFINITION_MUTATION_TIMEOUT: Duration = Duration::from_secs(30);
+/// A switch waits up to `graceMs` for the in-flight turn to reach a natural
+/// boundary, then may hard-interrupt; the bridge bounds the grace itself, so
+/// a generous fixed headroom over any sane grace keeps the command terminal.
+const SWITCH_EXTERNAL_MODEL_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct SnapshotCache {
     computed_at: Option<Instant>,
@@ -359,6 +365,50 @@ fn set_definition_enabled(
     set_definition_enabled_impl(&client, entry_id.as_deref(), bundle_name.as_deref(), enabled)
 }
 
+/// Command body for `switch_external_model` (spec §10.4); same `CODE:
+/// message` convention as the other control commands. The bridge delegates to
+/// whichever continuable provider owns `runId`; the terminal
+/// `SwitchOutcome` (with its honest `detail` for a hard-stop) passes through
+/// unchanged. `grace_ms` is absent from the wire when unset so the bridge
+/// applies its own default grace.
+pub fn switch_external_model_impl(
+    client: &ControlClient,
+    run_id: &str,
+    provider: &str,
+    model: &str,
+    grace_ms: Option<u64>,
+) -> Result<SwitchOutcome, String> {
+    let mut params = json!({
+        "runId": run_id,
+        "provider": provider,
+        "model": model,
+    });
+    if let Some(grace_ms) = grace_ms {
+        params["graceMs"] = json!(grace_ms);
+    }
+    let result = client
+        .call(
+            "externalModelSwitch",
+            params,
+            SWITCH_EXTERNAL_MODEL_TIMEOUT,
+        )
+        .map_err(|err| err.to_string())?;
+    serde_json::from_value::<SwitchOutcome>(result)
+        .map_err(|err| format!("invalid externalModelSwitch response: {err}"))
+}
+
+#[tauri::command]
+fn switch_external_model(
+    state: State<AppState>,
+    run_id: String,
+    provider: String,
+    model: String,
+    grace_ms: Option<u64>,
+) -> Result<SwitchOutcome, String> {
+    let client = current_control_client(&state);
+    switch_external_model_impl(&client, &run_id, &provider, &model, grace_ms)
+}
+
 fn invalidate_cache(state: &State<AppState>) {
     let mut cache = state.cache.lock().unwrap();
     cache.computed_at = None;
@@ -493,6 +543,7 @@ pub fn run() {
             add_subagent_definition,
             remove_subagent_definition,
             set_definition_enabled,
+            switch_external_model,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -64,6 +64,18 @@ pub struct ChangeResult {
     pub target: String,
 }
 
+/// Terminal result of `externalModelSwitch` (spec §10.4 / §12.4): all three
+/// outcomes (`switched` / `hard-stopped` / `failed`) are final; `detail`
+/// carries the honest cost string (e.g. the lossy Codex hard-stop note) and
+/// is passed through verbatim — the UI renders it, never a generic "done".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchOutcome {
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// Input for `addDefinition` (spec §9.2 / §9.2b). Tagged on the wire with
 /// `kind` so the Svelte UI can send any of the three supported shapes as a
 /// plain object; unset optionals are omitted so the bridge sees exactly the
