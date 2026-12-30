@@ -10,9 +10,9 @@ use std::thread::{self, JoinHandle};
 
 use agent_monitoring_lib::control_client::ControlClient;
 use agent_monitoring_lib::{
-    add_subagent_definition_impl, interrupt_child_impl, remove_subagent_definition_impl,
-    select_child_model_impl, set_definition_default_model_impl, set_definition_enabled_impl,
-    switch_external_model_impl,
+    add_subagent_definition_impl, interrupt_child_impl, list_external_continuable_impl,
+    remove_subagent_definition_impl, select_child_model_impl, set_definition_default_model_impl,
+    set_definition_enabled_impl, switch_external_model_impl,
 };
 use agent_monitoring_lib::control_models::{AddDefinitionInput, DefinitionModel, Persona};
 use serde_json::{Value, json};
@@ -644,5 +644,38 @@ fn switch_external_model_error_string_starts_with_bridge_code() {
             .unwrap_err();
     assert!(err.starts_with("TARGET_NOT_FOUND"));
     assert!(err.contains("no continuable run: run-404"));
+    handle.join().unwrap();
+}
+
+
+#[test]
+fn list_external_continuable_calls_bridge_action_and_returns_run_ids() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        assert_eq!(req["action"], "listExternalContinuable");
+        assert_eq!(req["params"], json!({}));
+        json!({"id": req["id"], "ok": true, "result": ["run-claude-1", "run-codex-2"]})
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let runs = list_external_continuable_impl(&client).unwrap();
+    assert_eq!(runs, vec!["run-claude-1", "run-codex-2"]);
+    handle.join().unwrap();
+}
+
+#[test]
+fn list_external_continuable_error_string_starts_with_bridge_code() {
+    let dir = tempdir().unwrap();
+    write_token(dir.path(), "deadbeef");
+    let handle = fake_listener(dir.path(), |req| {
+        json!({
+            "id": req["id"],
+            "ok": false,
+            "error": {"code": "UNAUTHORIZED", "message": "bad token"}
+        })
+    });
+    let client = ControlClient::new(dir.path().to_path_buf());
+    let err = list_external_continuable_impl(&client).unwrap_err();
+    assert!(err.starts_with("UNAUTHORIZED"));
     handle.join().unwrap();
 }
