@@ -1,0 +1,14 @@
+# Cordis bundle patch for the continuable Codex subagent provider.
+# Registers one provider instance under a name distinct from the shipped
+# `codex` provider, plus its subagent tool row.
+- insert:
+    - id: subagent-codex-continuable
+      name: '@local/dsh-provider-codex-continuable'
+      config:
+        providerName: codex-continuable
+    - id: tool-subagent-codex-continuable
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: codex-continuable
+        toolName: subagent_codex_continuable
+        maxDepth: provider-managed
