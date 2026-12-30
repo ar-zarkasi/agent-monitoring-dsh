@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { mock } from 'bun:test';
 
 export function makeTempStateDir(prefix = 'agent-monitor-bridge-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -117,6 +118,47 @@ export async function flushDebounce(ms = 160) {
 /** Alias used by the control-plane tests. */
 export const fakeCtx = createFakeCtx;
 export const tmpStateDir = makeTempStateDir;
+
+/**
+ * Build a fake DSH `pluginManager` service with mock-style methods. Tests can
+ * override individual methods (e.g. `listPlugins`) while keeping the rest as
+ * callable mocks; every mutation returns a ChangeResult-shaped object.
+ */
+export function fakePluginManager(overrides = {}) {
+  return {
+    installBundle: mock(async (spec, options) => ({
+      changed: true,
+      application: 'applied',
+      stage: 'install',
+      target: spec,
+      enabled: options?.enabled ?? true,
+      bundle: spec,
+    })),
+    removeBundle: mock(async (name) => ({
+      changed: true,
+      application: 'applied',
+      stage: 'remove',
+      target: name,
+    })),
+    setBundleEnabled: mock(async (name, enabled) => ({
+      changed: true,
+      application: 'applied',
+      stage: 'enable',
+      target: name,
+      enabled,
+    })),
+    setPluginEnabled: mock(async (id, enabled) => ({
+      changed: true,
+      application: 'applied',
+      stage: 'enable',
+      target: id,
+      enabled,
+    })),
+    listPlugins: mock(async () => []),
+    listBundles: mock(async () => []),
+    ...overrides,
+  };
+}
 
 /**
  * Send one NDJSON request to a control socket and resolve with the parsed

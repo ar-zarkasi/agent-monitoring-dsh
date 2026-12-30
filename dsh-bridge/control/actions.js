@@ -2,29 +2,16 @@
 // actions here; socket-server.js is the only caller of dispatchAction().
 
 import { computeLaneIdFromToolName } from '../index.js';
-
-function normalizeOwned(marker) {
-  if (!marker || typeof marker !== 'object') return 'foreign';
-  if (marker.ownedKind === 'definition' || marker.ownedKind === 'app-generated') {
-    return 'app-generated';
-  }
-  if (marker.ownedKind === 'override' || marker.ownedKind === 'app-override') {
-    return 'app-override';
-  }
-  return 'foreign';
-}
+import {
+  addDefinition,
+  isAppOwnedBundle,
+  removeDefinition,
+  setDefinitionEnabled,
+} from './definitions.js';
 
 function detectOwned(plugin, bundle) {
-  const markers = [
-    plugin?.agentMonitor,
-    plugin?.packageJson?.agentMonitor,
-    plugin?.manifest?.agentMonitor,
-    bundle?.agentMonitor,
-    bundle?.packageJson?.agentMonitor,
-    bundle?.manifest?.agentMonitor,
-  ];
-  for (const marker of markers) {
-    const owned = normalizeOwned(marker);
+  for (const candidate of [plugin, bundle]) {
+    const owned = isAppOwnedBundle(candidate);
     if (owned !== 'foreign') return owned;
   }
   return 'foreign';
@@ -157,6 +144,9 @@ async function handleListDefinitions(ctx) {
 const handlers = new Map([
   ['ping', handlePing],
   ['listDefinitions', handleListDefinitions],
+  ['addDefinition', addDefinition],
+  ['removeDefinition', removeDefinition],
+  ['setDefinitionEnabled', setDefinitionEnabled],
 ]);
 
 export async function dispatchAction(ctx, name, params) {
@@ -173,6 +163,10 @@ export async function dispatchAction(ctx, name, params) {
     return { ok: true, result };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, error: { code: 'INTERNAL', message } };
+    const code =
+      err && typeof err === 'object' && typeof err.code === 'string' && err.code.length > 0
+        ? err.code
+        : 'INTERNAL';
+    return { ok: false, error: { code, message } };
   }
 }
