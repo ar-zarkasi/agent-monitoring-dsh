@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Jembatan Pemantau Agen",
+    "description": "Mengekspor aktivitas agen dan subagen DSH secara langsung ke berkas JSON lokal untuk dasbor Agent Monitoring yang berdiri sendiri.",
+    "detail": "./docs/DETAIL.md"
+  }
+}

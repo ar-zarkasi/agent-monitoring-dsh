@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Agent Monitor Bridge",
+    "description": "Exports live DSH agent and subagent activity to a local JSON file for the standalone Agent Monitoring dashboard.",
+    "detail": "./docs/DETAIL.md"
+  }
+}

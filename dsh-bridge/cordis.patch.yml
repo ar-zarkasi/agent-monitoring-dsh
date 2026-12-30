@@ -1,0 +1,5 @@
+# Cordis bundle patch for the Agent Monitoring DSH bridge plugin.
+# Installed into a DSH profile (e.g. `desktop`) via plugin_manager install_bundle.
+- insert:
+    - id: agent-monitor-bridge
+      name: '@local/agent-monitor-bridge'
