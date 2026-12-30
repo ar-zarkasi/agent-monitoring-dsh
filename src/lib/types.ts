@@ -82,6 +82,7 @@ export type DefinitionOwned = 'app-generated' | 'app-override' | 'foreign';
 
 export interface Definition {
   id: string;
+  entryId?: string | null;
   kind: DefinitionKind;
   toolName: string | null;
   laneId: string | null;

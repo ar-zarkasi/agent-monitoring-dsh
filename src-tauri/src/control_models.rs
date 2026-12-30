@@ -16,6 +16,8 @@ pub struct DefinitionModel {
 #[serde(rename_all = "camelCase")]
 pub struct Definition {
     pub id: String,
+    #[serde(default)]
+    pub entry_id: Option<String>,
     pub kind: String,
     pub tool_name: Option<String>,
     pub lane_id: Option<String>,

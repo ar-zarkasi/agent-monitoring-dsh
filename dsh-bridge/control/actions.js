@@ -89,6 +89,7 @@ function buildDefinitionRow(toolName, laneId, plugins, bundles) {
 
   return {
     id,
+    entryId: typeof plugin?.entryId === 'string' ? plugin.entryId : null,
     kind: 'other',
     toolName,
     laneId,

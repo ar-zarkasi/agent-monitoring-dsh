@@ -395,6 +395,27 @@ describe('setDefinitionEnabled', () => {
     expect(pm.setPluginEnabled).not.toHaveBeenCalled();
   });
 
+  test('surfaces a failed pluginManager ChangeResult as an error with its code', async () => {
+    const pm = fakePluginManager({
+      setPluginEnabled: mock(async () => ({
+        changed: false,
+        application: 'failed',
+        stage: 'enable',
+        target: 'include:tool-subagent-go-engineer',
+        error: { code: 'unknown-plugin' },
+      })),
+    });
+    const { ctx } = createCtx({ pluginManager: pm });
+    const res = await dispatchAction(ctx, 'setDefinitionEnabled', {
+      entryId: 'include:tool-subagent-go-engineer',
+      enabled: false,
+    });
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'unknown-plugin', message: expect.any(String) },
+    });
+  });
+
   test('rejects a request with neither entryId nor bundleName', async () => {
     const pm = fakePluginManager();
     const { ctx } = createCtx({ pluginManager: pm });

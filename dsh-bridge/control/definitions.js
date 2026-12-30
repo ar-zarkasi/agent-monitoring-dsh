@@ -25,6 +25,21 @@ export function fail(code, message) {
   return err;
 }
 
+/** DSH pluginManager methods resolve with ChangeResult instead of throwing;
+ * a failed application must become a visible control-plane error. */
+function ensureApplicationSucceeded(result) {
+  if (result && typeof result === 'object' && result.application === 'failed') {
+    const code = typeof result.error?.code === 'string' && result.error.code.length > 0
+      ? result.error.code
+      : 'PLUGIN_MANAGER_FAILED';
+    const message = typeof result.error?.message === 'string' && result.error.message.length > 0
+      ? result.error.message
+      : `plugin manager failed: ${code}`;
+    throw fail(code, message);
+  }
+  return result;
+}
+
 export function resolveStateDir() {
   const override = process.env.DSH_AGENT_MONITOR_STATE_DIR;
   if (typeof override === 'string' && override.length > 0) return override;
@@ -571,7 +586,7 @@ export async function addDefinition(ctx, input) {
   }
 
   const { dir } = generateDefinitionBundle(resolveStateDir(), input);
-  return await pluginManager.installBundle(dir, { enabled: true });
+  return ensureApplicationSucceeded(await pluginManager.installBundle(dir, { enabled: true }));
 }
 
 export async function removeDefinition(ctx, params) {
@@ -603,7 +618,7 @@ export async function removeDefinition(ctx, params) {
   if (typeof pluginManager.removeBundle !== 'function') {
     throw fail('PLUGIN_MANAGER_UNAVAILABLE', 'pluginManager.removeBundle is not available');
   }
-  return await pluginManager.removeBundle(bundleName);
+  return ensureApplicationSucceeded(await pluginManager.removeBundle(bundleName));
 }
 
 export async function setDefinitionEnabled(ctx, params) {
@@ -619,13 +634,13 @@ export async function setDefinitionEnabled(ctx, params) {
     if (typeof pluginManager.setPluginEnabled !== 'function') {
       throw fail('PLUGIN_MANAGER_UNAVAILABLE', 'pluginManager.setPluginEnabled is not available');
     }
-    return await pluginManager.setPluginEnabled(entryId, enabled);
+    return ensureApplicationSucceeded(await pluginManager.setPluginEnabled(entryId, enabled));
   }
   if (typeof bundleName === 'string' && bundleName.length > 0) {
     if (typeof pluginManager.setBundleEnabled !== 'function') {
       throw fail('PLUGIN_MANAGER_UNAVAILABLE', 'pluginManager.setBundleEnabled is not available');
     }
-    return await pluginManager.setBundleEnabled(bundleName, enabled);
+    return ensureApplicationSucceeded(await pluginManager.setBundleEnabled(bundleName, enabled));
   }
   throw fail('INVALID_INPUT', 'entryId or bundleName is required');
 }

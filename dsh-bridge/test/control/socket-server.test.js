@@ -319,6 +319,7 @@ describe('actions', () => {
     for (const row of rows) {
       expect(row).toEqual({
         id: expect.any(String),
+        entryId: null,
         kind: 'other',
         toolName: expect.any(String),
         laneId: expect.any(String),
@@ -340,7 +341,7 @@ describe('actions', () => {
     const pluginManager = {
       listPlugins: async () => [
         {
-          entryId: 'tool-subagent-go-engineer',
+          entryId: 'include:tool-subagent-go-engineer',
           moduleName: '@deepseek-ai/dsh-tool-subagent',
           enabled: true,
           fiberPhase: 'active',
@@ -348,7 +349,7 @@ describe('actions', () => {
           agentMonitor: { ownedKind: 'definition', targetId: 'go-engineer' },
         },
         {
-          entryId: 'tool-subagent-claude-cma',
+          entryId: 'include:tool-subagent-claude-cma',
           moduleName: '@deepseek-ai/dsh-tool-subagent',
           enabled: false,
           fiberPhase: null,
@@ -392,6 +393,7 @@ describe('actions', () => {
     expect(res.result).toEqual([
       {
         id: 'tool-subagent-go-engineer',
+        entryId: 'include:tool-subagent-go-engineer',
         kind: 'other',
         toolName: 'subagent_go_engineer',
         laneId: 'go-engineer',
@@ -405,6 +407,7 @@ describe('actions', () => {
       },
       {
         id: 'tool-subagent-claude-cma',
+        entryId: 'include:tool-subagent-claude-cma',
         kind: 'other',
         toolName: 'subagent_claude_cma',
         laneId: 'claude-cma',

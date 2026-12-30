@@ -86,7 +86,7 @@
   async function toggle(row: Definition, enabled: boolean) {
     busy = row.id; clearRow(row.id);
     try {
-      const outcome = await setDefinitionEnabled(row.id, enabled);
+      const outcome = await setDefinitionEnabled(row.entryId ?? row.id, enabled);
       notices = { ...notices, [row.id]: outcome.application === 'restart-required'
         ? `Applies after DSH restarts${outcome.restartReason ? ` — ${outcome.restartReason}` : ''}`
         : 'Enabled state updated.' };

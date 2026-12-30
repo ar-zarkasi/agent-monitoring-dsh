@@ -112,13 +112,13 @@ export function snapshot(): Snapshot {
    panel renders against fixtures: one app-generated, one foreign, one app-override. */
 
 let definitionRows: Definition[] = [
-  { id:'tool-subagent-researcher', kind:'preset-tool', toolName:'subagent_researcher', laneId:'researcher',
+  { id:'tool-subagent-researcher', entryId:'include:tool-subagent-researcher', kind:'preset-tool', toolName:'subagent_researcher', laneId:'researcher',
     providerName:null, presetId:'researcher', model:{provider:'anthropic',model:''}, bundleName:'generated-researcher',
     owned:'app-generated', enabled:true, removable:true },
-  { id:'tool-subagent-claude', kind:'provider-tool', toolName:'subagent_claude', laneId:'claude',
+  { id:'tool-subagent-claude', entryId:'include:tool-subagent-claude', kind:'provider-tool', toolName:'subagent_claude', laneId:'claude',
     providerName:'claude', presetId:null, model:{provider:'anthropic',model:''}, bundleName:'claude-subagent-profiles',
     owned:'foreign', enabled:true, removable:false },
-  { id:'tool-subagent-codex', kind:'provider-tool', toolName:'subagent_codex', laneId:'codex',
+  { id:'tool-subagent-codex', entryId:'include:tool-subagent-codex', kind:'provider-tool', toolName:'subagent_codex', laneId:'codex',
     providerName:'codex', presetId:null, model:{provider:'openai',model:'gpt-5.3-codex'}, bundleName:'override-codex',
     owned:'app-override', enabled:false, removable:false }
 ];
